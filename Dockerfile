@@ -1,8 +1,11 @@
 # Build stage: install, build, then drop the dev dependencies.
 FROM node:22-slim AS build
 WORKDIR /app
-# better-sqlite3 and sharp have prebuilt binaries for linux x64 and arm64.
-# If npm ci must compile, add: apt-get install -y python3 make g++
+# better-sqlite3 compiles when no prebuilt binary matches this Node version.
+# The build tools stay in this stage and do not reach the final image.
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends python3 make g++ \
+	&& rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 COPY . .
