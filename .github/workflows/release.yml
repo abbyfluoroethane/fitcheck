@@ -1,10 +1,14 @@
 name: Release
 
-# Push a tag like v0.1.0 or v0.1.0-beta.1 to make a release.
-# A tag with a "-" makes a pre-release and the Docker tag "beta", not "latest".
+# Two ways to make a release:
+# - Push a tag like v0.1.0 or v0.1.0-beta.1. It must match the version in package.json.
+# - Run this workflow by hand from the Actions tab. It tags the commit with the
+#   version in package.json.
+# A version with a "-" makes a pre-release and the Docker tag "beta", not "latest".
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,19 +19,33 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-      - name: Check that the tag matches package.json
+      - name: Read the version
+        id: version
         run: |
-          expected="v$(node -p "require('./package.json').version")"
-          if [ "$expected" != "$GITHUB_REF_NAME" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $expected"
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $tag"
             exit 1
           fi
+          if [ "$GITHUB_REF_TYPE" != tag ] && git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "Tag $tag exists. Change the version in package.json first."
+            exit 1
+          fi
+          case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run check
       - run: npm run lint
@@ -84,9 +102,9 @@ jobs:
           images: ${{ env.IMAGE }}
           flavor: latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=beta,enable=${{ contains(github.ref_name, '-') }}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=${{ needs.test.outputs.version }}
+            type=raw,value=beta,enable=${{ needs.test.outputs.prerelease == 'true' }}
+            type=raw,value=latest,enable=${{ needs.test.outputs.prerelease != 'true' }}
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
@@ -98,7 +116,7 @@ jobs:
           cache-from: type=gha
 
   release:
-    needs: docker
+    needs: [test, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,10 +125,13 @@ jobs:
       - name: Make the GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.test.outputs.version }}
+          TAG: ${{ needs.test.outputs.tag }}
+          PRERELEASE: ${{ needs.test.outputs.prerelease }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="$VERSION"
           prerelease=""
-          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          if [ "$PRERELEASE" = true ]; then prerelease="--prerelease"; fi
           cat > notes.md <<NOTES
           ## Docker image
 
@@ -118,10 +139,11 @@ jobs:
           docker pull $IMAGE:$version
           \`\`\`
 
-          Set up and run it with [docs/deploy.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/deploy.md). Connect Claude with [docs/mcp-auth.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/mcp-auth.md).
+          Set up and run it with [docs/deploy.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/deploy.md). Connect Claude with [docs/mcp-auth.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/mcp-auth.md).
           NOTES
-          gh release create "$GITHUB_REF_NAME" $prerelease \
-            --verify-tag \
+          # On a manual run the tag does not exist yet. --target makes it on this commit.
+          gh release create "$TAG" $prerelease \
+            --target "$GITHUB_SHA" \
             --title "fitcheck $version" \
             --notes-file notes.md \
             --generate-notes
