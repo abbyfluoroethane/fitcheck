@@ -1,0 +1,9 @@
+{
+	"name": "fitcheck",
+	"short_name": "fitcheck",
+	"start_url": "/",
+	"display": "standalone",
+	"background_color": "#1e1e2e",
+	"theme_color": "#1e1e2e",
+	"icons": []
+}

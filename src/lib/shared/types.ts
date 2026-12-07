@@ -1,0 +1,215 @@
+// Shared contracts. The web UI, the item service, the photo service and the MCP tools all use
+// these types. This file has no server-only imports, so client code can import it.
+//
+// Field names are camelCase in TypeScript. The MCP tools use snake_case names for their inputs
+// and outputs (see src/lib/server/mcp/schemas.ts).
+
+import { z } from 'zod';
+
+export const CATEGORIES = [
+	'tops',
+	'bottoms',
+	'dresses_skirts',
+	'outerwear',
+	'shoes',
+	'underwear_accessories'
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export const CATEGORY_LABELS: Record<Category, string> = {
+	tops: 'Tops',
+	bottoms: 'Bottoms',
+	dresses_skirts: 'Dresses and skirts',
+	outerwear: 'Outerwear',
+	shoes: 'Shoes',
+	underwear_accessories: 'Underwear and accessories'
+};
+
+export const STATUSES = ['love', 'ok', 'rarely', 'donate'] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const STATUS_LABELS: Record<Status, string> = {
+	love: 'Love',
+	ok: 'OK',
+	rarely: 'Rarely worn',
+	donate: 'Donate'
+};
+
+export const DEFAULT_STATUS: Status = 'ok';
+
+export const PHOTO_VARIANTS = ['original', 'thumb', 'mcp'] as const;
+/**
+ * - original: the uploaded file, unchanged.
+ * - thumb: JPEG, longest side about 400 px. For the grid.
+ * - mcp: JPEG, longest side about 1024 px. For Claude.
+ */
+export type PhotoVariant = (typeof PHOTO_VARIANTS)[number];
+
+/** A photo as the UI and the MCP tools see it. File paths stay on the server. */
+export interface Photo {
+	id: string;
+	itemId: string;
+	isPrimary: boolean;
+	/** ISO 8601 UTC datetime. */
+	createdAt: string;
+}
+
+/** One piece of clothing. Every service call that returns an item returns this shape. */
+export interface Item {
+	/** ULID. */
+	id: string;
+	category: Category;
+	/** Free text. The default sections are in src/lib/shared/sections.ts. */
+	section: string;
+	name: string;
+	brand: string | null;
+	/** Main color, free text. Empty string when not set yet. */
+	color: string;
+	colorSecondary: string | null;
+	size: string | null;
+	fit: string | null;
+	status: Status;
+	/** Empty string when there are no notes. */
+	notes: string;
+	/** Date as YYYY-MM-DD. */
+	acquiredOn: string | null;
+	/** ISO 8601 UTC datetime. Null when the item is not archived. */
+	archivedAt: string | null;
+	/** ISO 8601 UTC datetime. */
+	createdAt: string;
+	/** ISO 8601 UTC datetime. */
+	updatedAt: string;
+	/** Tag names, lowercase, sorted A to Z. */
+	tags: string[];
+	/** Id of the primary photo. Null when the item has no photo. */
+	primaryPhotoId: string | null;
+}
+
+/** An item with all of its photos. The primary photo is first, then oldest first. */
+export interface ItemDetail extends Item {
+	photos: Photo[];
+}
+
+/** The count of items in one section. Archived items do not count. */
+export interface SectionCount {
+	section: string;
+	count: number;
+	/** True when the section is one of the default sections of its category. */
+	isDefault: boolean;
+}
+
+export interface CategorySections {
+	category: Category;
+	label: string;
+	/** Count of items in the category. Archived items do not count. */
+	count: number;
+	/** Default sections first, in their fixed order. Then other sections, A to Z. */
+	sections: SectionCount[];
+}
+
+export interface TagCount {
+	name: string;
+	/** Count of items with the tag. Archived items do not count. */
+	count: number;
+}
+
+// ---- zod schemas ----
+
+const trimmed = z.string().trim();
+/** Optional text. An empty or blank string becomes null. */
+const optionalText = (max: number) =>
+	z
+		.union([trimmed.max(max), z.null()])
+		.optional()
+		.transform((value) => (value === undefined ? undefined : value === '' ? null : value));
+
+const isoDate = z
+	.string()
+	.trim()
+	.regex(/^\d{4}-\d{2}-\d{2}$/, 'Use the format YYYY-MM-DD')
+	.refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), 'Not a real date');
+
+export const categorySchema = z.enum(CATEGORIES);
+export const statusSchema = z.enum(STATUSES);
+
+/** A tag name: trimmed, lowercase, 1 to 40 characters. */
+export const tagNameSchema = trimmed.toLowerCase().min(1).max(40);
+
+/** Input for ItemService.create. */
+export const itemCreateSchema = z.object({
+	category: categorySchema,
+	section: trimmed.min(1).max(80),
+	name: trimmed.min(1).max(200),
+	brand: optionalText(120),
+	color: trimmed.max(60).default(''),
+	colorSecondary: optionalText(60),
+	size: optionalText(40),
+	fit: optionalText(200),
+	status: statusSchema.default(DEFAULT_STATUS),
+	notes: trimmed.max(4000).default(''),
+	acquiredOn: z
+		.union([isoDate, z.literal(''), z.null()])
+		.optional()
+		.transform((value) => (value === undefined ? undefined : value === '' ? null : value)),
+	/** Replaces the full tag list. The service drops duplicates. */
+	tags: z.array(tagNameSchema).max(30).default([])
+});
+/** What a caller passes to ItemService.create. */
+export type ItemCreate = z.input<typeof itemCreateSchema>;
+/** What the service works with after it parses an ItemCreate. */
+export type ItemCreateParsed = z.output<typeof itemCreateSchema>;
+
+/**
+ * Input for ItemService.update. Every field is optional. A field that is absent does not change.
+ * `tags`, when present, replaces the full tag list.
+ */
+export const itemUpdateSchema = z.object({
+	category: categorySchema.optional(),
+	section: trimmed.min(1).max(80).optional(),
+	name: trimmed.min(1).max(200).optional(),
+	brand: optionalText(120),
+	color: trimmed.max(60).optional(),
+	colorSecondary: optionalText(60),
+	size: optionalText(40),
+	fit: optionalText(200),
+	status: statusSchema.optional(),
+	notes: trimmed.max(4000).optional(),
+	acquiredOn: z
+		.union([isoDate, z.literal(''), z.null()])
+		.optional()
+		.transform((value) => (value === undefined ? undefined : value === '' ? null : value)),
+	tags: z.array(tagNameSchema).max(30).optional()
+});
+export type ItemUpdate = z.input<typeof itemUpdateSchema>;
+export type ItemUpdateParsed = z.output<typeof itemUpdateSchema>;
+
+export const DEFAULT_SEARCH_LIMIT = 50;
+export const MAX_SEARCH_LIMIT = 500;
+
+/**
+ * Filters for ItemService.search. All filters combine with AND. Text matches ignore case.
+ *
+ * - text: matches a part of name, brand, section, color, colorSecondary, fit, notes or a tag name.
+ * - section: exact match, ignore case.
+ * - color: matches a part of color or colorSecondary.
+ * - tag: exact tag name.
+ * - includeArchived: when false (the default), archived items do not show.
+ */
+export const itemFiltersSchema = z.object({
+	text: trimmed.max(200).optional(),
+	category: categorySchema.optional(),
+	section: trimmed.max(80).optional(),
+	color: trimmed.max(60).optional(),
+	tag: tagNameSchema.optional(),
+	status: statusSchema.optional(),
+	includeArchived: z.boolean().default(false),
+	limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(DEFAULT_SEARCH_LIMIT),
+	offset: z.number().int().min(0).default(0)
+});
+export type ItemFilters = z.input<typeof itemFiltersSchema>;
+export type ItemFiltersParsed = z.output<typeof itemFiltersSchema>;
+
+/** URL of a photo file for the web UI. The route is src/routes/photos/[id]/[variant]/+server.ts. */
+export function photoUrl(photoId: string, variant: PhotoVariant = 'thumb'): string {
+	return `/photos/${photoId}/${variant}`;
+}

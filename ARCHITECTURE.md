@@ -1,0 +1,218 @@
+# fitcheck architecture
+
+fitcheck is a wardrobe catalog for one user. It has a web UI to add and edit clothes, and an MCP endpoint that lets Claude search the catalog and see the photos. Claude is the stylist. The app does not suggest outfits.
+
+## Stack
+
+| Part       | Choice                                                                            |
+| ---------- | --------------------------------------------------------------------------------- |
+| App        | SvelteKit 3, Svelte 5 with runes, TypeScript, `adapter-node`, Node 22             |
+| UI         | shadcn-svelte components, fluorokit theme (catppuccin), Tailwind 4                |
+| Database   | SQLite with `better-sqlite3`, `drizzle-orm`, migrations from `drizzle-kit`        |
+| Photos     | Files on disk, copies made with `sharp`                                           |
+| Web login  | Pocket ID (OIDC) with `openid-client`, session cookie signed with `jose`          |
+| MCP        | `@modelcontextprotocol/sdk`, Streamable HTTP, served at `/mcp` by the same server |
+| Validation | `zod` 4                                                                           |
+| Tests      | `vitest`                                                                          |
+
+## Layout
+
+```text
+drizzle/                      migrations (generated, do not edit)
+docs/mcp-auth.md              MCP auth design and setup
+docs/work-packages/           one file per work package
+scripts/import-markdown.ts    one-time import
+src/
+  app.css                     Tailwind and fluorokit imports
+  app.html                    HTML shell
+  hooks.server.ts             migrations at start, session gate
+  lib/
+    shared/types.ts           Item, Photo, filters, zod schemas   (client and server)
+    shared/sections.ts        default sections                    (client and server)
+    components/ui/            shadcn-svelte components (vendored, do not edit)
+    components/<area>/        components of one work package
+    server/
+      env.ts                  the one reader of process.env
+      errors.ts               NotFoundError, ValidationError
+      validate.ts             parseOrThrow(schema, input)
+      db/schema.ts            drizzle schema
+      db/index.ts             openDb, getDb
+      items.ts                item service
+      photos.ts               photo service
+      services.ts             getServices(): { items, photos }
+      auth.ts                 web login and session
+      mcp-auth.ts             bearer check for /mcp
+      mcp/schemas.ts          MCP tool names and inputs
+      mcp/tools.ts            MCP tool handlers
+      mcp/server.ts           MCP server and HTTP handler
+      testing/                test database, fakes, contract tests
+  routes/
+    +layout.svelte, +page.*   shell and grid
+    add/                      quick add
+    items/[id]/               item screen
+    photos/[id]/[variant]/    photo files
+    auth/login|callback|logout
+    mcp/                      MCP endpoint
+    .well-known/oauth-protected-resource/   metadata for MCP clients
+    healthz/                  liveness check
+```
+
+## Data flow
+
+```text
+browser ──> hooks.server.ts (session) ──> +page.server.ts (load, actions) ──┐
+                                                                            ├──> ItemService ──> SQLite
+Claude ───> /mcp (mcp-auth.ts) ──> mcp/server.ts ──> mcp/tools.ts ──────────┤
+                                                                            └──> PhotoService ─> SQLite + files
+```
+
+Rules:
+
+- The web UI and the MCP tools call only `ItemService` and `PhotoService`. They do not import `db/`.
+- Only `items.ts` and `photos.ts` use the database. `items.ts` writes `item`, `tag` and `item_tag`, and reads `photo`. `photos.ts` writes `photo` and the files, and reads `item`.
+- Routes get the services from `getServices()`. Tests make services on a test database, or use the fakes.
+- Only `env.ts` reads `process.env`. Server code does not use `$env`, because the import script and the tests run outside SvelteKit.
+
+## Data model
+
+Four tables: `item`, `photo`, `tag`, `item_tag`. The schema is `src/lib/server/db/schema.ts`. All columns are typed. There are no JSON columns.
+
+- Ids of items and photos are ULIDs.
+- Datetimes are ISO 8601 UTC text. Dates are `YYYY-MM-DD` text.
+- `item.section` is free text. The default sections are a constant in `src/lib/shared/sections.ts`. There is no section table.
+- `item.color` is `''` until the user sets it, so quick add needs only category, section and name.
+- An item is never deleted. `archived_at` hides it.
+- A partial unique index permits at most one primary photo per item. The photo service keeps it at exactly one when the item has photos.
+- Photo paths in the database are relative to `PHOTOS_DIR`.
+
+To change the schema: edit `schema.ts`, run `npm run db:generate`, commit the new file in `drizzle/`. The server applies new migrations when it starts.
+
+## Contracts
+
+These files are the contracts between the work packages. Read them before you write code.
+
+| File                                              | Contract                                                                                                                |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/shared/types.ts`                         | `Item`, `ItemDetail`, `Photo`, `ItemFilters`, `itemCreateSchema`, `itemUpdateSchema`, `itemFiltersSchema`, `photoUrl()` |
+| `src/lib/server/items.ts`                         | `ItemService`                                                                                                           |
+| `src/lib/server/photos.ts`                        | `PhotoService`, size constants, file layout                                                                             |
+| `src/lib/server/auth.ts`                          | `getSessionUser`, `beginLogin`, `completeLogin`, `logout`, `isPublicPath`                                               |
+| `src/lib/server/mcp-auth.ts`                      | `authenticateMcpRequest`, `mcpAuthErrorResponse`, `protectedResourceMetadata`                                           |
+| `src/lib/server/mcp/schemas.ts`                   | MCP tool names and input shapes                                                                                         |
+| `src/lib/server/testing/item-service.contract.ts` | Behavior of `ItemService`, as tests                                                                                     |
+
+A builder does not change a contract in silence. If a change is necessary, make it and describe it first in the report.
+
+## Conventions
+
+### Imports
+
+- From `src/routes`, import with the `#lib` alias and the real file extension: `import { getServices } from '#lib/server/services.ts'`.
+- For a UI component, import its index file: `import { Button } from '#lib/components/ui/button/index.ts'`.
+- Inside `src/lib`, use relative imports with no extension: `import { getEnv } from './env'`.
+- SvelteKit 3 has no `$lib` alias. `#lib` comes from `imports` in `package.json`.
+- Hook types come from `@sveltejs/kit/hooks`.
+
+### Svelte
+
+- Svelte 5 runes only: `$props`, `$state`, `$derived`, `$effect`. No `export let`, no stores, no `$:`.
+- Use `onclick`, not `on:click`. Use snippets, not slots.
+- One component per file. Put the components of a work package in its own directory under `src/lib/components/`.
+- Do not edit `src/lib/components/ui/`. Do not run the shadcn-svelte CLI. The component set is fixed: alert, alert-dialog, badge, button, card, checkbox, dialog, input, label, native-select, select, separator, skeleton, textarea. If you need one more component, write it in your own directory.
+- Icons come from `@lucide/svelte`.
+
+### Look
+
+- fluorokit gives the Metro look: zero radius, light type, one left edge. Read `node_modules/fluorokit/README.md`.
+- Use the fluorokit classes for type (`fk-title`, `fk-heading`, `fk-label`, `fk-muted`), tiles (`fk-tile-grid`, `fk-tile`) and page enter (`fk-enter`, `fk-enter-children`).
+- Use the `Pivot` component from `fluorokit/svelte/Pivot.svelte`. Write pivot items in lowercase.
+- Use the theme colors through Tailwind (`bg-background`, `text-muted-foreground`, `bg-primary`). Do not write hex colors.
+- The root element has `class="dark"` (catppuccin mocha).
+- Design for a phone first. The width of a phone is the base layout.
+
+### Reads and writes in the web UI
+
+- Reads: `load` in `+page.server.ts`. Filters are URL query parameters.
+- Writes: form actions in `+page.server.ts`, with `use:enhance`. A form must work with no JavaScript.
+- `+server.ts` routes are only for things that are not pages: photo files, auth redirects, `/mcp`, metadata, `/healthz`.
+- The grid URL is `/?category=<category>&section=<text>&color=<text>&tag=<name>&status=<status>&archived=1`. Each parameter is optional.
+- The photo URL is `photoUrl(photoId, variant)`: `/photos/<photoId>/<original|thumb|mcp>`.
+
+### Errors
+
+- A service throws `NotFoundError` or `ValidationError` (`src/lib/server/errors.ts`). It throws nothing else on purpose.
+- In a `load`: `NotFoundError` becomes `error(404, ...)`.
+- In an action: `ValidationError` becomes `fail(400, { issues, values })`. Show each issue next to its field.
+- In an MCP tool: both become a result with `isError: true` and the message as text. The HTTP status stays 200.
+- Write error text in plain words. Say what is wrong and what to do.
+
+### Auth
+
+- `hooks.server.ts` requires a session for every path, except the paths in `isPublicPath`.
+- `/mcp` does its own auth (`mcp-auth.ts`). See `docs/mcp-auth.md`.
+- `DEV_AUTH_BYPASS=1` skips both. The server refuses it when `NODE_ENV=production`.
+
+### Tests
+
+- Test files are `*.test.ts` next to the code. They run in Node. There are no browser tests in v1.
+- Service tests use `createTestDb()` (`src/lib/server/testing/db.ts`): a new SQLite database in memory with all migrations.
+- Photo tests write to a temp directory (`fs.mkdtemp`) and delete it after.
+- Tests of MCP tools and of route code use `createFakeServices()` (`src/lib/server/testing/fakes.ts`). Do not wait for another work package.
+- Keep logic out of `.svelte` files where you can. Put it in a `.ts` file and test that file.
+- Tests do not use the network.
+- Every test needs at least one `expect` (`requireAssertions` is on in `vite.config.ts`).
+
+### Dependencies
+
+All dependencies that the plan needs are installed. Do not add one. If you must add one, name it first in your report, because `package.json` and `package-lock.json` then need a manual merge.
+
+### Prose
+
+Docs, comments and commit messages use plain, short, common words and the active voice. No semicolons. One name for one thing.
+
+## Environment variables
+
+`.env.example` has the full list. `npm run dev`, `npm run build`, `npm start` and the import script load `.env`.
+
+| Name                                                  | Default                 | Use                                                             |
+| ----------------------------------------------------- | ----------------------- | --------------------------------------------------------------- |
+| `DATABASE_PATH`                                       | `data/fitcheck.db`      | SQLite file                                                     |
+| `PHOTOS_DIR`                                          | `data/photos`           | Photo files                                                     |
+| `MIGRATIONS_DIR`                                      | `drizzle`               | Migration files                                                 |
+| `ORIGIN`                                              | `http://localhost:5173` | Public URL. `adapter-node` also reads it                        |
+| `DEV_AUTH_BYPASS`                                     | off                     | `1` skips the login. Dev and tests only                         |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none                    | Pocket ID client for the web login                              |
+| `OIDC_ALLOWED_SUBS`                                   | empty                   | Pocket ID user ids that can use the app                         |
+| `SESSION_SECRET`                                      | none                    | Signs the session cookie                                        |
+| `MCP_API_TOKEN`                                       | none                    | Static bearer token for `/mcp`                                  |
+| `MCP_RESOURCE`                                        | `${ORIGIN}/mcp`         | Resource URL of `/mcp`                                          |
+| `MCP_OAUTH_AUDIENCE`                                  | `MCP_RESOURCE`          | `aud` values that `/mcp` accepts                                |
+| `MCP_OAUTH_SCOPES`                                    | `openid`                | Scopes that `/mcp` asks the client to request                   |
+| `BODY_SIZE_LIMIT`                                     | 512 KB                  | `adapter-node` limit. Set `30M` in production for photo uploads |
+
+## Commands
+
+```sh
+npm install
+cp .env.example .env        # DEV_AUTH_BYPASS=1 is set
+npm run dev                 # http://localhost:5173
+npm run check               # types
+npm run lint                # prettier and eslint
+npm run test                # vitest, one run
+npm run build               # output in build/
+npm start                   # runs build/ with .env
+npm run db:generate         # new migration after a schema change
+npm run import:markdown -- <file> --category tops
+```
+
+Try the MCP endpoint in dev:
+
+```sh
+curl -s localhost:5173/mcp \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+## Backup
+
+The database runs in WAL mode. A file copy can miss recent writes. Use `sqlite3 data/fitcheck.db ".backup 'backup.db'"`, then copy `backup.db` and `data/photos/`.

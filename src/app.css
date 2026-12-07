@@ -1,0 +1,8 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'fluorokit/structure.css';
+@import 'fluorokit/themes/catppuccin.shadcn.css';
+@import 'fluorokit/tailwind.css';
+@import 'fluorokit/base.css' layer(components);
+
+/* App-wide styles go below this line. Put screen styles in the screen's own component. */
