@@ -1,13 +1,14 @@
-// One-time import of items from a markdown file. Work package F owns this file.
+// One-time import of items from markdown that Outline exports. Work package F owns this file.
 //
 //   npm run import:markdown -- <file> --category tops [--dry-run]
 //
-// The script must write through the item service (getServices().items), not the database.
+// The import writes through the item service (getServices().items), not the database.
 
+import { runCli } from '../src/lib/server/import/cli';
 import { getServices } from '../src/lib/server/services';
 
-// Shows that the script can load the services outside SvelteKit.
-void getServices;
-
-console.error('not implemented: import-markdown');
-process.exitCode = 1;
+process.exitCode = await runCli(
+	process.argv.slice(2),
+	{ out: (line) => console.log(line), err: (line) => console.error(line) },
+	() => getServices().items
+);

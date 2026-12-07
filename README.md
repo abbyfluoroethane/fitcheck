@@ -1,17 +1,39 @@
 # fitcheck
 
-A self-hosted wardrobe catalog for one person. A web UI adds clothes with a photo. An MCP endpoint lets Claude search the catalog and see the photos.
+A self-hosted wardrobe catalog for one person. A web UI adds clothes with a photo. An MCP endpoint lets Claude search the catalog and see the photos. Claude is the stylist. The app does not suggest outfits.
 
-Status: scaffold. The services are stubs. See `docs/work-packages/`.
+Screenshot: to do.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): layout, conventions, commands
+- [docs/deploy.md](docs/deploy.md): run it with Docker, back it up, restore it
 - [docs/mcp-auth.md](docs/mcp-auth.md): how Claude connects
-- [docs/work-packages/](docs/work-packages/README.md): the build plan
 
 ## Quick start
 
 ```sh
 npm install
-cp .env.example .env
-npm run dev
+cp .env.example .env        # DEV_AUTH_BYPASS=1 is set
+npm run dev                 # http://localhost:5173
 ```
+
+## Commands
+
+```sh
+npm run check               # types
+npm run lint                # prettier and eslint
+npm run test                # vitest, one run
+npm run build               # output in build/
+npm start                   # runs build/ with .env
+npm run db:generate         # new migration after a schema change
+npm run import:markdown -- <file> --category tops [--dry-run]
+```
+
+## Import from markdown
+
+`npm run import:markdown` makes items from markdown that Outline exports. One file is one category. Each `## ` heading is a section. Each section has a table with the columns `Item`, `Color`, `Fit`, `Status` and `Notes`. Only `Item` is required. An empty `Status` becomes `ok`. Rows with an empty `Item` are skipped.
+
+Run it with `--dry-run` first. A second run adds nothing, because the import skips an item that exists already (same category, section and name). The exit code is 1 when a row fails the validation, and 2 for a bad argument.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

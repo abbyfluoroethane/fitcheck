@@ -1,0 +1,119 @@
+// The import: turns parsed rows into items. It writes through ItemService.create only.
+
+import { canonicalSection } from '../../shared/sections';
+import type { Category } from '../../shared/types';
+import { NotImplementedError, ValidationError } from '../errors';
+import type { ItemService } from '../items';
+import type { ParsedRow, ParseWarning } from './parse';
+
+export interface ImportOptions {
+	category: Category;
+	/** When true, the import writes nothing. */
+	dryRun?: boolean;
+}
+
+export type RowOutcome = 'created' | 'exists' | 'failed';
+
+export interface RowResult {
+	line: number;
+	section: string;
+	name: string;
+	outcome: RowOutcome;
+	/** The reason, for a failed row. */
+	message?: string;
+}
+
+export interface ImportSummary {
+	rowsRead: number;
+	/** Items made. In a dry run: items that the import would make. */
+	created: number;
+	/** Rows skipped because the item exists already. */
+	skipped: number;
+	/** Rows that failed the validation. */
+	failed: number;
+	/** Warnings of the import step. The caller adds the warnings of the parser. */
+	warnings: ParseWarning[];
+	results: RowResult[];
+}
+
+const key = (name: string) => name.trim().toLowerCase();
+
+/**
+ * Imports the rows. A row is skipped when an item with the same category, section and name
+ * (ignore case) exists. The import tries every row. A row that fails the validation counts as
+ * failed and the next row still goes in. Any other error stops the import.
+ */
+export async function importRows(
+	items: ItemService,
+	rows: readonly ParsedRow[],
+	{ category, dryRun = false }: ImportOptions
+): Promise<ImportSummary> {
+	const summary: ImportSummary = {
+		rowsRead: rows.length,
+		created: 0,
+		skipped: 0,
+		failed: 0,
+		warnings: [],
+		results: []
+	};
+	const known = new Map<string, Set<string>>();
+	let checkAvailable = true;
+
+	async function namesIn(section: string): Promise<Set<string>> {
+		const cached = known.get(section.toLowerCase());
+		if (cached) return cached;
+		let names = new Set<string>();
+		try {
+			if (!checkAvailable) throw new NotImplementedError('items.search');
+			const found = await items.search({ category, section, includeArchived: true, limit: 500 });
+			names = new Set(found.map((item) => key(item.name)));
+		} catch (error) {
+			if (!(dryRun && error instanceof NotImplementedError)) throw error;
+			if (checkAvailable) {
+				checkAvailable = false;
+				summary.warnings.push({
+					line: 0,
+					message: 'Search is not implemented. The check for items that exist already is off.'
+				});
+			}
+		}
+		known.set(section.toLowerCase(), names);
+		return names;
+	}
+
+	for (const row of rows) {
+		const section = canonicalSection(category, row.section);
+		const base = { line: row.line, section, name: row.name };
+		const names = await namesIn(section);
+		if (names.has(key(row.name))) {
+			summary.skipped++;
+			summary.results.push({ ...base, outcome: 'exists' });
+			continue;
+		}
+		if (!dryRun) {
+			try {
+				await items.create({
+					category,
+					section,
+					name: row.name,
+					color: row.color,
+					colorSecondary: row.colorSecondary,
+					fit: row.fit,
+					status: row.status,
+					notes: row.notes
+				});
+			} catch (error) {
+				if (error instanceof ValidationError) {
+					summary.failed++;
+					summary.results.push({ ...base, outcome: 'failed', message: error.message });
+					continue;
+				}
+				throw error;
+			}
+		}
+		names.add(key(row.name));
+		summary.created++;
+		summary.results.push({ ...base, outcome: 'created' });
+	}
+	return summary;
+}
