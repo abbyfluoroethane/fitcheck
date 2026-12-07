@@ -1,9 +1,28 @@
 {
 	"name": "fitcheck",
 	"short_name": "fitcheck",
+	"description": "A wardrobe catalog that Claude can search.",
 	"start_url": "/",
+	"scope": "/",
 	"display": "standalone",
 	"background_color": "#1e1e2e",
 	"theme_color": "#1e1e2e",
-	"icons": []
+	"icons": [
+		{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+		{ "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+		{
+			"src": "/icons/icon-maskable-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
+		}
+	],
+	"shortcuts": [
+		{
+			"name": "Add item",
+			"short_name": "Add",
+			"url": "/add",
+			"icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+		}
+	]
 }
