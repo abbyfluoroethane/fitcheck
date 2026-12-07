@@ -7,10 +7,10 @@
 //    (keys from the issuer's jwks_uri), `iss` equals the issuer, `aud` has one of
 //    MCP_OAUTH_AUDIENCE, not expired, and `sub` is in OIDC_ALLOWED_SUBS when that list is set.
 //
-// Work package C implements case 3 (verifyOAuthToken). Cases 1 and 2 are done.
 // The exported signatures are frozen.
 
 import { timingSafeEqual } from 'node:crypto';
+import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import { getEnv, type Env } from './env';
 
 export interface McpPrincipal {
@@ -54,18 +54,130 @@ function sameToken(given: string, expected: string): boolean {
 	return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** Allowed difference between our clock and the clock of the issuer, in seconds. */
+const CLOCK_TOLERANCE_SECONDS = 30;
+/** Time limit of the discovery request, in milliseconds. */
+const DISCOVERY_TIMEOUT_MS = 5000;
+
+/** One key set per issuer, for the life of the process. A failed discovery is not cached. */
+const keySets = new Map<string, Promise<JWTVerifyGetKey>>();
+
+/** For tests only: drops the cached key sets. */
+export function resetKeySetsForTests(): void {
+	keySets.clear();
+}
+
+/** Reads the jwks_uri of the issuer from its OpenID Connect discovery document. */
+async function discoverKeySet(issuer: string): Promise<JWTVerifyGetKey> {
+	const response = await fetch(`${issuer}/.well-known/openid-configuration`, {
+		headers: { accept: 'application/json' },
+		signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS)
+	});
+	if (!response.ok) throw new Error(`discovery answered HTTP ${response.status}`);
+	const metadata = (await response.json()) as { jwks_uri?: unknown };
+	if (typeof metadata.jwks_uri !== 'string') throw new Error('discovery has no jwks_uri');
+	return createRemoteJWKSet(new URL(metadata.jwks_uri));
+}
+
+function keySetFor(issuer: string): Promise<JWTVerifyGetKey> {
+	let keySet = keySets.get(issuer);
+	if (!keySet) {
+		keySet = discoverKeySet(issuer);
+		keySets.set(issuer, keySet);
+		// Try again on the next request when discovery fails.
+		keySet.catch(() => keySets.delete(issuer));
+	}
+	return keySet;
+}
+
+const invalid = (description: string): McpAuthResult => ({
+	ok: false,
+	status: 401,
+	error: 'invalid_token',
+	description
+});
+
+/** Plain words for a jose error. The text never contains token content. */
+function describeJoseError(error: InstanceType<typeof joseErrors.JOSEError>): string | null {
+	if (error instanceof joseErrors.JWTExpired) return 'The token expired. Sign in again';
+	if (error instanceof joseErrors.JWTClaimValidationFailed) {
+		return `The token has a wrong or missing "${error.claim}" claim`;
+	}
+	if (error instanceof joseErrors.JWSSignatureVerificationFailed) {
+		return 'The token signature is not valid';
+	}
+	if (error instanceof joseErrors.JWKSNoMatchingKey) {
+		return 'The token is signed with a key that the issuer does not list';
+	}
+	if (
+		error instanceof joseErrors.JWSInvalid ||
+		error instanceof joseErrors.JWTInvalid ||
+		error instanceof joseErrors.JOSENotSupported ||
+		error instanceof joseErrors.JOSEAlgNotAllowed ||
+		error instanceof joseErrors.JWKSMultipleMatchingKeys
+	) {
+		return 'The token is not a valid signed JWT';
+	}
+	// JWKSTimeout, JWKSInvalid and other errors: a problem with the issuer, not the token.
+	return null;
+}
+
+const scopesOf = (payload: Record<string, unknown>): string[] => {
+	if (typeof payload.scope === 'string') return payload.scope.split(' ').filter(Boolean);
+	if (Array.isArray(payload.scp)) {
+		return payload.scp.filter((scope): scope is string => typeof scope === 'string');
+	}
+	return [];
+};
+
 /**
- * Checks a Pocket ID access token. Work package C implements this with `jose`
- * (createRemoteJWKSet + jwtVerify). Find the jwks_uri in the issuer's metadata
- * (`${issuer}/.well-known/openid-configuration`) and cache the key set.
+ * Checks a Pocket ID access token: signature (keys from the jwks_uri of the issuer), `iss`,
+ * `aud`, `exp` (required), and `sub` against OIDC_ALLOWED_SUBS. It does not throw.
+ * `keySet` replaces the discovery and the remote key set. Tests use it to need no network.
  */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, @typescript-eslint/require-await
-export async function verifyOAuthToken(token: string, env: Env = getEnv()): Promise<McpAuthResult> {
+export async function verifyOAuthToken(
+	token: string,
+	env: Env = getEnv(),
+	keySet?: JWTVerifyGetKey
+): Promise<McpAuthResult> {
+	const issuer = env.oidc.issuer;
+	if (!issuer) return invalid('Unknown token');
+	let payload: Record<string, unknown>;
+	try {
+		// jose parses the token before it asks for a key. So text that is not a JWT never
+		// starts a discovery request.
+		const keys: JWTVerifyGetKey =
+			keySet ?? (async (header, input) => (await keySetFor(issuer))(header, input));
+		({ payload } = await jwtVerify(token, keys, {
+			issuer,
+			audience: env.mcp.audiences,
+			requiredClaims: ['exp', 'sub'],
+			clockTolerance: CLOCK_TOLERANCE_SECONDS
+		}));
+	} catch (error) {
+		const description = error instanceof joseErrors.JOSEError ? describeJoseError(error) : null;
+		if (description) return invalid(description);
+		console.error('MCP auth: could not check the token with the issuer', error);
+		return invalid('The server could not check the token with the issuer. Try again later');
+	}
+	const subject = String(payload.sub);
+	if (env.oidc.allowedSubs.length > 0 && !env.oidc.allowedSubs.includes(subject)) {
+		return {
+			ok: false,
+			status: 403,
+			error: 'insufficient_scope',
+			description: 'This user is not permitted to use fitcheck'
+		};
+	}
+	const clientId =
+		typeof payload.client_id === 'string'
+			? payload.client_id
+			: typeof payload.azp === 'string'
+				? payload.azp
+				: null;
 	return {
-		ok: false,
-		status: 401,
-		error: 'invalid_token',
-		description: 'OAuth access tokens are not supported yet'
+		ok: true,
+		principal: { kind: 'oauth', subject, clientId, scopes: scopesOf(payload) }
 	};
 }
 
