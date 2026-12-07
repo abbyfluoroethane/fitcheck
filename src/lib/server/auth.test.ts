@@ -103,8 +103,12 @@ describe('cleanReturnTo', () => {
 });
 
 describe('allowed subs', () => {
-	it('lets every user in when the list is empty', () => {
-		expect(isAllowedSub('anyone', [])).toBe(true);
+	it('lets nobody in when the list is empty', () => {
+		expect(isAllowedSub('anyone', [])).toBe(false);
+	});
+
+	it('lets every user in with allowAnyUser', () => {
+		expect(isAllowedSub('anyone', [], true)).toBe(true);
 	});
 
 	it('lets in only the listed users', () => {

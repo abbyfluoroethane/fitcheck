@@ -14,14 +14,14 @@ The app applies the database migrations when it starts. The `data/` directory ho
 
 ## 2. Production `.env`
 
-| Name                                                     | Value                                                      |
-| -------------------------------------------------------- | ---------------------------------------------------------- |
-| `ORIGIN`                                                 | The public URL, with `https`, no trailing slash            |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`    | From the Pocket ID web client                              |
-| `OIDC_ALLOWED_SUBS`                                      | Your Pocket ID user id. Empty lets every Pocket ID user in |
-| `SESSION_SECRET`                                         | Make one with `openssl rand -base64 32`                    |
-| `MCP_API_TOKEN`                                          | Optional. A static token for clients that have no OAuth    |
-| `MCP_RESOURCE`, `MCP_OAUTH_AUDIENCE`, `MCP_OAUTH_SCOPES` | Optional. See [mcp-auth.md](mcp-auth.md)                   |
+| Name                                                     | Value                                                                                  |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `ORIGIN`                                                 | The public URL, with `https`, no trailing slash                                        |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`    | From the Pocket ID web client                                                          |
+| `OIDC_ALLOWED_SUBS`                                      | Your Pocket ID user id. Required: empty lets nobody in, unless `OIDC_ALLOW_ANY_USER=1` |
+| `SESSION_SECRET`                                         | Make one with `openssl rand -base64 32`                                                |
+| `MCP_API_TOKEN`                                          | Optional. A static token for clients that have no OAuth                                |
+| `MCP_RESOURCE`, `MCP_OAUTH_AUDIENCE`, `MCP_OAUTH_SCOPES` | Optional. See [mcp-auth.md](mcp-auth.md)                                               |
 
 Do not set `DEV_AUTH_BYPASS`. The server refuses to start when it is `1` in production. The image already sets `DATABASE_PATH`, `PHOTOS_DIR`, `MIGRATIONS_DIR`, `PORT` and `BODY_SIZE_LIMIT` (30 MB).
 

@@ -22,7 +22,7 @@ The checks on an OAuth access token:
 2. `iss` equals `OIDC_ISSUER`.
 3. `aud` contains one of the `MCP_OAUTH_AUDIENCE` values. The default is `${ORIGIN}/mcp`.
 4. `exp` is in the future.
-5. When `OIDC_ALLOWED_SUBS` is set, `sub` is in that list.
+5. `sub` is in `OIDC_ALLOWED_SUBS`, unless `OIDC_ALLOW_ANY_USER=1`. An empty list refuses every token.
 
 A request that fails gets HTTP 401 before the MCP SDK runs:
 

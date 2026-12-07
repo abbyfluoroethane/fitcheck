@@ -151,6 +151,19 @@ export async function verifyOAuthToken(
 		({ payload } = await jwtVerify(token, keys, {
 			issuer,
 			audience: env.mcp.audiences,
+			// Asymmetric algorithms only. The keys come from the Pocket ID JWKS.
+			algorithms: [
+				'RS256',
+				'RS384',
+				'RS512',
+				'PS256',
+				'PS384',
+				'PS512',
+				'ES256',
+				'ES384',
+				'ES512',
+				'EdDSA'
+			],
 			requiredClaims: ['exp', 'sub'],
 			clockTolerance: CLOCK_TOLERANCE_SECONDS
 		}));
@@ -161,7 +174,7 @@ export async function verifyOAuthToken(
 		return invalid('The server could not check the token with the issuer. Try again later');
 	}
 	const subject = String(payload.sub);
-	if (env.oidc.allowedSubs.length > 0 && !env.oidc.allowedSubs.includes(subject)) {
+	if (!env.oidc.allowAnyUser && !env.oidc.allowedSubs.includes(subject)) {
 		return {
 			ok: false,
 			status: 403,

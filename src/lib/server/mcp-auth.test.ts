@@ -198,10 +198,27 @@ describe('verifyOAuthToken', () => {
 		expect(mcpAuthErrorResponse(result, oauthEnv()).status).toBe(403);
 	});
 
-	it('accepts every sub when OIDC_ALLOWED_SUBS is empty', async () => {
+	it('refuses every sub when OIDC_ALLOWED_SUBS is empty', async () => {
 		const env = oauthEnv({ OIDC_ALLOWED_SUBS: '' });
 		const result = await verifyOAuthToken(await signToken({ sub: 'anyone' }), env, localKeys);
+		expect(result).toMatchObject({ ok: false, status: 403 });
+	});
+
+	it('accepts every sub with OIDC_ALLOW_ANY_USER=1', async () => {
+		const env = oauthEnv({ OIDC_ALLOWED_SUBS: '', OIDC_ALLOW_ANY_USER: '1' });
+		const result = await verifyOAuthToken(await signToken({ sub: 'anyone' }), env, localKeys);
 		expect(result).toMatchObject({ ok: true, principal: { subject: 'anyone' } });
+	});
+
+	it('refuses an HS256 token', async () => {
+		const { SignJWT } = await import('jose');
+		const token = await new SignJWT({ sub: 'anyone' })
+			.setProtectedHeader({ alg: 'HS256' })
+			.setIssuedAt()
+			.setExpirationTime('5m')
+			.sign(new TextEncoder().encode('x'.repeat(32)));
+		const result = await verifyOAuthToken(token, oauthEnv(), localKeys);
+		expect(result.ok).toBe(false);
 	});
 
 	it('gives the 401 header resource_metadata, scope and invalid_token for a bad token', async () => {

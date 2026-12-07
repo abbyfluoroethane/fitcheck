@@ -10,6 +10,8 @@ const FORMATS: Record<string, { ext: string; contentType: string }> = {
 	webp: { ext: 'webp', contentType: 'image/webp' },
 	gif: { ext: 'gif', contentType: 'image/gif' },
 	tiff: { ext: 'tif', contentType: 'image/tiff' },
+	// Kept for a sharp build with an HEVC decoder. The prebuilt sharp reads AVIF only, so it
+	// refuses iPhone HEIC files. iOS Safari sends JPEG for accept="image/*".
 	heic: { ext: 'heic', contentType: 'image/heic' },
 	avif: { ext: 'avif', contentType: 'image/avif' }
 };

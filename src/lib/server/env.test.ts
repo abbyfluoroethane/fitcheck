@@ -31,3 +31,21 @@ describe('readEnv', () => {
 		expect(() => readEnv({ DEV_AUTH_BYPASS: '1', NODE_ENV: 'production' })).toThrow();
 	});
 });
+
+describe('review guards', () => {
+	it('refuses DEV_AUTH_BYPASS when ORIGIN is not localhost', () => {
+		expect(() => readEnv({ DEV_AUTH_BYPASS: '1', ORIGIN: 'https://fitcheck.example.com' })).toThrow(
+			/localhost/
+		);
+	});
+
+	it('permits DEV_AUTH_BYPASS on localhost', () => {
+		expect(readEnv({ DEV_AUTH_BYPASS: '1', ORIGIN: 'http://127.0.0.1:3000' }).devAuthBypass).toBe(
+			true
+		);
+	});
+
+	it('refuses a short SESSION_SECRET', () => {
+		expect(() => readEnv({ SESSION_SECRET: 'x' })).toThrow(/SESSION_SECRET/);
+	});
+});

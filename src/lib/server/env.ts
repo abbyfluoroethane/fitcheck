@@ -23,6 +23,8 @@ export interface Env {
 		clientSecret: string | null;
 		/** Pocket ID user ids (the `sub` claim) that can use the app. Empty: every user can. */
 		allowedSubs: string[];
+		/** OIDC_ALLOW_ANY_USER=1. Without it, an empty allowedSubs list lets nobody in. */
+		allowAnyUser: boolean;
 	};
 	mcp: {
 		/** Static bearer token for /mcp. Null when not set. */
@@ -48,6 +50,18 @@ function list(source: NodeJS.ProcessEnv, name: string, separator: RegExp): strin
 		.filter(Boolean);
 }
 
+const MIN_SESSION_SECRET_LENGTH = 32;
+
+/** True when the host of `origin` is this machine. The dev bypass is permitted only then. */
+function isLocalOrigin(origin: string): boolean {
+	try {
+		const host = new URL(origin).hostname;
+		return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+	} catch {
+		return false;
+	}
+}
+
 const stripSlash = (value: string) => value.replace(/\/+$/, '');
 
 /** Reads the configuration from `source`. Throws when the configuration is not safe. */
@@ -56,6 +70,17 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
 	const devAuthBypass = source.DEV_AUTH_BYPASS === '1';
 	if (devAuthBypass && source.NODE_ENV === 'production') {
 		throw new Error('DEV_AUTH_BYPASS=1 is not permitted when NODE_ENV=production');
+	}
+	if (devAuthBypass && !isLocalOrigin(origin)) {
+		throw new Error(
+			`DEV_AUTH_BYPASS=1 is permitted only when ORIGIN is localhost. ORIGIN is ${origin}`
+		);
+	}
+	const sessionSecret = text(source, 'SESSION_SECRET');
+	if (sessionSecret && sessionSecret.length < MIN_SESSION_SECRET_LENGTH) {
+		throw new Error(
+			`SESSION_SECRET must have at least ${MIN_SESSION_SECRET_LENGTH} characters. Make one with: openssl rand -base64 32`
+		);
 	}
 	const issuer = text(source, 'OIDC_ISSUER');
 	const resource = stripSlash(text(source, 'MCP_RESOURCE') ?? `${origin}/mcp`);
@@ -67,12 +92,13 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): Env {
 		migrationsDir: path.resolve(text(source, 'MIGRATIONS_DIR') ?? 'drizzle'),
 		origin,
 		devAuthBypass,
-		sessionSecret: text(source, 'SESSION_SECRET'),
+		sessionSecret,
 		oidc: {
 			issuer: issuer ? stripSlash(issuer) : null,
 			clientId: text(source, 'OIDC_CLIENT_ID'),
 			clientSecret: text(source, 'OIDC_CLIENT_SECRET'),
-			allowedSubs: list(source, 'OIDC_ALLOWED_SUBS', /,/)
+			allowedSubs: list(source, 'OIDC_ALLOWED_SUBS', /,/),
+			allowAnyUser: source.OIDC_ALLOW_ANY_USER === '1'
 		},
 		mcp: {
 			apiToken: text(source, 'MCP_API_TOKEN'),

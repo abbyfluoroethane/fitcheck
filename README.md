@@ -12,7 +12,7 @@ Screenshot: to do.
 
 ```sh
 npm install
-cp .env.example .env        # DEV_AUTH_BYPASS=1 is set
+cp .env.example .env        # for local dev, set DEV_AUTH_BYPASS=1 in .env
 npm run dev                 # http://localhost:5173
 ```
 

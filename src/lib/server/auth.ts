@@ -132,9 +132,16 @@ export async function verifyLoginState(
 	}
 }
 
-/** True when `sub` may sign in. An empty list lets every user in. */
-export function isAllowedSub(sub: string, allowedSubs: readonly string[]): boolean {
-	return allowedSubs.length === 0 || allowedSubs.includes(sub);
+/**
+ * True when `sub` may sign in. An empty list lets nobody in, unless `allowAnyUser` is true
+ * (OIDC_ALLOW_ANY_USER=1).
+ */
+export function isAllowedSub(
+	sub: string,
+	allowedSubs: readonly string[],
+	allowAnyUser = false
+): boolean {
+	return allowAnyUser || allowedSubs.includes(sub);
 }
 
 export interface OidcSettings {
@@ -192,7 +199,10 @@ function getConfiguration(settings: OidcSettings): Promise<client.Configuration>
 export async function getSessionUser(event: RequestEvent): Promise<SessionUser | null> {
 	const env = getEnv();
 	if (env.devAuthBypass) return DEV_USER;
-	return verifySession(event.cookies.get(SESSION_COOKIE), env.sessionSecret);
+	const user = await verifySession(event.cookies.get(SESSION_COOKIE), env.sessionSecret);
+	// Check the list again, so a user removed from OIDC_ALLOWED_SUBS loses access at once.
+	if (user && !isAllowedSub(user.sub, env.oidc.allowedSubs, env.oidc.allowAnyUser)) return null;
+	return user;
 }
 
 /**
@@ -264,7 +274,7 @@ export async function completeLogin(event: RequestEvent): Promise<{ returnTo: st
 		throw new Error('Pocket ID did not accept the login.');
 	}
 	if (!claims?.sub) throw new Error('Pocket ID did not send a user id.');
-	if (!isAllowedSub(claims.sub, env.oidc.allowedSubs)) {
+	if (!isAllowedSub(claims.sub, env.oidc.allowedSubs, env.oidc.allowAnyUser)) {
 		throw new Error('This Pocket ID user may not use fitcheck.');
 	}
 
