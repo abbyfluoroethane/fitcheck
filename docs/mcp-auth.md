@@ -147,3 +147,28 @@ No one ran these against a live Pocket ID and claude.ai. Work package C tests th
 | `src/routes/mcp/+server.ts`                        | Auth, then the MCP SDK                                                                                        |
 | `src/routes/.well-known/oauth-protected-resource/` | The two metadata URLs                                                                                         |
 | `src/lib/server/env.ts`                            | `MCP_API_TOKEN`, `MCP_RESOURCE`, `MCP_OAUTH_AUDIENCE`, `MCP_OAUTH_SCOPES`, `OIDC_ISSUER`, `OIDC_ALLOWED_SUBS` |
+
+## Implementation notes
+
+Work package C wrote these notes. They give what the code does where the plan left a choice, or where it differs from the plan.
+
+Token check (`verifyOAuthToken` in `src/lib/server/mcp-auth.ts`):
+
+- The function has an optional third parameter `keySet`, a jose key function. Tests give a local key set, so they need no network. Production leaves it out.
+- The server reads `jwks_uri` from `${OIDC_ISSUER}/.well-known/openid-configuration` on the first JWT, then keeps the key set for the life of the process. A failed discovery is not kept, so the next request tries again.
+- jose keeps the keys for 10 minutes. A token with an unknown `kid` makes jose read the key set again, at most one time in 30 seconds. So a key rotation in Pocket ID needs no restart.
+- jose parses the token before the server asks for a key. Text that is not a JWT never causes a request to Pocket ID.
+- The check requires `exp` and `sub`. The plan named only `exp`. A token with no `sub` cannot match `OIDC_ALLOWED_SUBS`, so the server refuses it.
+- The clock tolerance is 30 seconds.
+- The error description names the claim that failed, for example `"iss"`. It never contains a value from the token.
+- When Pocket ID cannot be reached, the result is 401 `invalid_token` with a general description, and the server logs the cause.
+- A `sub` outside `OIDC_ALLOWED_SUBS` gets 403 with `error="insufficient_scope"` in `WWW-Authenticate`.
+- The discovery request uses the global `fetch` of Node. That `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set. This matters only when the server must use a proxy to reach Pocket ID.
+- The module also exports `resetKeySetsForTests()`. Only tests call it.
+
+Tools (`src/lib/server/mcp/`):
+
+- `mappers.ts` holds all mapping between snake_case MCP names and camelCase service names.
+- A `ValidationError` from a service gives field names in snake_case, for example `acquired_on`, so Claude can fix the input.
+- `contact_sheet` with ids that are all unknown gives `isError: true`, because there is nothing to show. Some unknown ids give a normal result that lists them.
+- `list_sections` returns `{ categories, statuses, tags }`. Each status has its label.
