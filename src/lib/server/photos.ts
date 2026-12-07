@@ -9,9 +9,16 @@
 //   <itemId>/<photoId>.thumb.jpg        longest side THUMB_SIZE px
 //   <itemId>/<photoId>.mcp.jpg          longest side MCP_SIZE px
 
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { and, asc, desc, eq } from 'drizzle-orm';
+import { ulid } from 'ulid';
 import type { Photo, PhotoVariant } from '../shared/types';
 import type { Db } from './db';
-import { NotImplementedError } from './errors';
+import { item, photo, type PhotoRow } from './db/schema';
+import { NotFoundError, ValidationError } from './errors';
+import { columnsFor, renderContactSheet } from './photos/contact-sheet';
+import { contentTypeForExt, detectFormat, makeJpegCopy } from './photos/image';
 
 export const THUMB_SIZE = 400;
 export const MCP_SIZE = 1024;
@@ -104,17 +111,231 @@ export interface PhotoService {
 	contactSheet(entries: readonly ContactSheetEntry[]): Promise<ContactSheet>;
 }
 
+const THUMB_QUALITY = 80;
+const MCP_QUALITY = 85;
+
+function toPhoto(row: PhotoRow): Photo {
+	return { id: row.id, itemId: row.itemId, isPrimary: row.isPrimary, createdAt: row.createdAt };
+}
+
+function isMissingFile(err: unknown): boolean {
+	return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+}
+
 /** Makes the photo service on a database and a photo directory. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function createPhotoService(db: Db, photosDir: string): PhotoService {
-	const stub = (name: string) => () => Promise.reject(new NotImplementedError(`photos.${name}`));
+	const root = path.resolve(photosDir);
+
+	/** The absolute path of a stored path. Null when the path leaves the photo directory. */
+	const resolveStored = (relative: string): string | null => {
+		const absolute = path.resolve(root, relative);
+		const inside = path.relative(root, absolute);
+		if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return null;
+		return absolute;
+	};
+
+	const removeFiles = async (relativePaths: string[]) => {
+		await Promise.all(
+			relativePaths.map(async (relative) => {
+				const absolute = resolveStored(relative);
+				if (absolute) await fs.rm(absolute, { force: true });
+			})
+		);
+	};
+
+	const findPhoto = (photoId: string): PhotoRow | undefined =>
+		db.select().from(photo).where(eq(photo.id, photoId)).get();
+
+	const findPrimary = (itemId: string): PhotoRow | undefined =>
+		db
+			.select()
+			.from(photo)
+			.where(and(eq(photo.itemId, itemId), eq(photo.isPrimary, true)))
+			.get();
+
+	const listRows = (itemId: string): PhotoRow[] =>
+		db
+			.select()
+			.from(photo)
+			.where(eq(photo.itemId, itemId))
+			.orderBy(desc(photo.isPrimary), asc(photo.createdAt), asc(photo.id))
+			.all();
+
+	const readFileOrNull = async (relative: string): Promise<Buffer | null> => {
+		const absolute = resolveStored(relative);
+		if (!absolute) return null;
+		try {
+			return await fs.readFile(absolute);
+		} catch (err) {
+			if (isMissingFile(err)) return null;
+			throw err;
+		}
+	};
+
 	return {
-		save: stub('save'),
-		list: stub('list'),
-		setPrimary: stub('setPrimary'),
-		remove: stub('remove'),
-		getFile: stub('getFile'),
-		readMcpJpeg: stub('readMcpJpeg'),
-		contactSheet: stub('contactSheet')
+		async save(itemId, data, options = {}) {
+			if (!data || data.length === 0) {
+				throw new ValidationError([
+					{ path: 'photo', message: 'The file is empty. Choose a photo.' }
+				]);
+			}
+			if (data.length > MAX_UPLOAD_BYTES) {
+				const limit = Math.round(MAX_UPLOAD_BYTES / (1024 * 1024));
+				throw new ValidationError([
+					{ path: 'photo', message: `The file is larger than ${limit} MB. Choose a smaller photo.` }
+				]);
+			}
+			const owner = db.select({ id: item.id }).from(item).where(eq(item.id, itemId)).get();
+			if (!owner) throw new NotFoundError('item', itemId);
+
+			const format = await detectFormat(data);
+			const [thumb, mcp] = await Promise.all([
+				makeJpegCopy(data, THUMB_SIZE, THUMB_QUALITY),
+				makeJpegCopy(data, MCP_SIZE, MCP_QUALITY)
+			]);
+
+			const id = ulid();
+			const row: PhotoRow = {
+				id,
+				itemId,
+				originalPath: `${itemId}/${id}.original.${format.ext}`,
+				thumbPath: `${itemId}/${id}.thumb.jpg`,
+				mcpPath: `${itemId}/${id}.mcp.jpg`,
+				isPrimary: false,
+				createdAt: new Date().toISOString()
+			};
+			const files: [string, Buffer][] = [
+				[row.originalPath, data],
+				[row.thumbPath, thumb],
+				[row.mcpPath, mcp]
+			];
+
+			const paths = files.map(([relative]) => relative);
+			try {
+				await fs.mkdir(path.join(root, itemId), { recursive: true });
+				for (const [relative, bytes] of files) await fs.writeFile(path.join(root, relative), bytes);
+				db.transaction((tx) => {
+					const current = tx
+						.select({ id: photo.id })
+						.from(photo)
+						.where(and(eq(photo.itemId, itemId), eq(photo.isPrimary, true)))
+						.get();
+					row.isPrimary = !current || options.makePrimary === true;
+					if (current && row.isPrimary) {
+						tx.update(photo).set({ isPrimary: false }).where(eq(photo.id, current.id)).run();
+					}
+					tx.insert(photo).values(row).run();
+				});
+			} catch (err) {
+				await removeFiles(paths);
+				throw err;
+			}
+			return toPhoto(row);
+		},
+
+		list(itemId) {
+			return Promise.resolve().then(() => listRows(itemId).map(toPhoto));
+		},
+
+		setPrimary(photoId) {
+			return Promise.resolve().then(() =>
+				db.transaction((tx) => {
+					const target = tx.select().from(photo).where(eq(photo.id, photoId)).get();
+					if (!target) throw new NotFoundError('photo', photoId);
+					if (!target.isPrimary) {
+						tx.update(photo)
+							.set({ isPrimary: false })
+							.where(and(eq(photo.itemId, target.itemId), eq(photo.isPrimary, true)))
+							.run();
+						tx.update(photo).set({ isPrimary: true }).where(eq(photo.id, photoId)).run();
+					}
+					return toPhoto({ ...target, isPrimary: true });
+				})
+			);
+		},
+
+		async remove(photoId) {
+			const removed = db.transaction((tx) => {
+				const target = tx.select().from(photo).where(eq(photo.id, photoId)).get();
+				if (!target) throw new NotFoundError('photo', photoId);
+				tx.delete(photo).where(eq(photo.id, photoId)).run();
+				if (target.isPrimary) {
+					const next = tx
+						.select({ id: photo.id })
+						.from(photo)
+						.where(eq(photo.itemId, target.itemId))
+						.orderBy(asc(photo.createdAt), asc(photo.id))
+						.get();
+					if (next) tx.update(photo).set({ isPrimary: true }).where(eq(photo.id, next.id)).run();
+				}
+				return target;
+			});
+			await removeFiles([removed.originalPath, removed.thumbPath, removed.mcpPath]);
+			// Remove the item directory when it is empty. A directory with files stays.
+			await fs.rmdir(path.join(root, removed.itemId)).catch(() => undefined);
+		},
+
+		async getFile(photoId, variant) {
+			const row = findPhoto(photoId);
+			if (!row) return null;
+			const relative =
+				variant === 'original'
+					? row.originalPath
+					: variant === 'thumb'
+						? row.thumbPath
+						: row.mcpPath;
+			const absolute = resolveStored(relative);
+			if (!absolute) return null;
+			try {
+				const stat = await fs.stat(absolute);
+				if (!stat.isFile()) return null;
+				const ext = path.extname(absolute).slice(1);
+				return { path: absolute, contentType: contentTypeForExt(ext), size: stat.size };
+			} catch (err) {
+				if (isMissingFile(err)) return null;
+				throw err;
+			}
+		},
+
+		async readMcpJpeg(itemId) {
+			const primary = findPrimary(itemId);
+			return primary ? readFileOrNull(primary.mcpPath) : null;
+		},
+
+		async contactSheet(entries) {
+			if (entries.length === 0 || entries.length > CONTACT_SHEET_MAX_ITEMS) {
+				throw new ValidationError([
+					{
+						path: 'entries',
+						message: `Give 1 to ${CONTACT_SHEET_MAX_ITEMS} items for a contact sheet. You gave ${entries.length}.`
+					}
+				]);
+			}
+			const columns = columnsFor(entries.length);
+			const rows = Math.ceil(entries.length / columns);
+			const images = await Promise.all(
+				entries.map(async (entry) => {
+					const primary = findPrimary(entry.itemId);
+					return primary ? readFileOrNull(primary.mcpPath) : null;
+				})
+			);
+			const cells: ContactSheetCell[] = entries.map((entry, index) => ({
+				position: index + 1,
+				row: Math.floor(index / columns) + 1,
+				column: (index % columns) + 1,
+				itemId: entry.itemId,
+				name: entry.name,
+				hasPhoto: images[index] !== null
+			}));
+			const jpeg = await renderContactSheet(
+				cells.map((cell, index) => ({
+					position: cell.position,
+					name: cell.name,
+					image: images[index]
+				})),
+				columns
+			);
+			return { jpeg, columns, rows, cells };
+		}
 	};
 }
