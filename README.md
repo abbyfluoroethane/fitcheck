@@ -16,6 +16,14 @@ cp .env.example .env        # for local dev, set DEV_AUTH_BYPASS=1 in .env
 npm run dev                 # http://localhost:5173
 ```
 
+Without `DEV_AUTH_BYPASS`, the server prints a setup link when it starts:
+
+```text
+fitcheck setup: open http://localhost:5173/setup?token=...
+```
+
+Open it. The setup wizard asks for the Pocket ID server and the login client, signs you in, and makes you the owner. It can also show how to connect Claude. After setup, the same page is Settings.
+
 ## Commands
 
 ```sh

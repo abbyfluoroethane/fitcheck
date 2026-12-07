@@ -95,3 +95,15 @@ export type ItemInsert = typeof item.$inferInsert;
 export type PhotoRow = typeof photo.$inferSelect;
 export type PhotoInsert = typeof photo.$inferInsert;
 export type TagRow = typeof tag.$inferSelect;
+
+/**
+ * Settings that the setup wizard stores: the env var names of SETTING_KEYS in env.ts, and the
+ * setup state (setup_completed_at, setup_token_hash). Only settings.ts uses this table.
+ */
+export const setting = sqliteTable('setting', {
+	key: text('key').primaryKey(),
+	value: text('value').notNull(),
+	updatedAt: text('updated_at').notNull()
+});
+
+export type SettingRow = typeof setting.$inferSelect;

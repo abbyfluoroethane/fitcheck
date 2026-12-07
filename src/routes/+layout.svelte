@@ -14,6 +14,6 @@
 </svelte:head>
 
 <div class="min-h-dvh bg-background text-foreground">
-	<AppHeader user={data.user} />
+	<AppHeader user={data.user} setupComplete={data.setupComplete} />
 	{@render children()}
 </div>

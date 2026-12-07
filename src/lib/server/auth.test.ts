@@ -5,6 +5,7 @@ import {
 	LOGIN_MAX_AGE,
 	SESSION_MAX_AGE,
 	cleanReturnTo,
+	decideLoginAccess,
 	isAllowedSub,
 	requireOidcSettings,
 	signLoginState,
@@ -142,4 +143,38 @@ describe('requireOidcSettings', () => {
 			expect(() => requireOidcSettings(readEnv(source))).toThrow(name);
 		}
 	);
+});
+
+describe('setup mode login', () => {
+	const stored = { OIDC_ALLOWED_SUBS: 'old-owner' };
+
+	it('carries the setup flag in the signed login state', async () => {
+		const login = { state: 's', nonce: 'n', codeVerifier: 'v', returnTo: '/setup?step=owner' };
+		const token = await signLoginState({ ...login, setup: true }, secret, t0);
+		expect(await verifyLoginState(token, secret, t0)).toEqual({ ...login, setup: true });
+		const plain = await signLoginState(login, secret, t0);
+		expect(await verifyLoginState(plain, secret, t0)).toEqual(login);
+	});
+
+	it('claims the app for the user when the env var does not set the list', () => {
+		expect(decideLoginAccess('abby', readEnv({}), true)).toEqual({ allowed: true, claim: true });
+		expect(decideLoginAccess('abby', readEnv({}, stored), true)).toEqual({
+			allowed: true,
+			claim: true
+		});
+	});
+
+	it('does not claim when OIDC_ALLOWED_SUBS is set by the env var', () => {
+		const env = readEnv({ OIDC_ALLOWED_SUBS: 'abby' }, stored);
+		expect(decideLoginAccess('abby', env, true)).toEqual({ allowed: true, claim: false });
+		expect(decideLoginAccess('mallory', env, true)).toEqual({ allowed: false, claim: false });
+	});
+
+	it('never claims outside setup mode', () => {
+		expect(decideLoginAccess('abby', readEnv({}), false)).toEqual({ allowed: false, claim: false });
+		expect(decideLoginAccess('old-owner', readEnv({}, stored), false)).toEqual({
+			allowed: true,
+			claim: false
+		});
+	});
 });

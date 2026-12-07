@@ -106,7 +106,7 @@ Needs Pocket ID v2.13.0 or later.
 1. In Pocket ID, make an OIDC client for Claude. Make it a public client. Set the callback URL to `https://claude.ai/api/mcp/auth_callback`.
 2. In Pocket ID, open "APIs" and make an API. Set the Resource URI to the MCP URL, for example `https://fitcheck.example.com/mcp`.
 3. In the API, give the Claude client access on behalf of people.
-4. In fitcheck, set `OIDC_ISSUER` and `ORIGIN`. Set `OIDC_ALLOWED_SUBS` to the Pocket ID user id of Abby.
+4. In fitcheck, finish the setup wizard at `/setup`. Its Claude connector step shows these steps with copy buttons. Or set `OIDC_ISSUER`, `ORIGIN` and `OIDC_ALLOWED_SUBS` (the Pocket ID user id of Abby) as env vars.
 5. In claude.ai, open Customize > Connectors > Add custom connector. Type the MCP URL.
 6. Choose "Use your own OAuth client" (or open "Advanced settings") and type the client ID. Leave the secret empty.
 7. Connect, and sign in at Pocket ID.

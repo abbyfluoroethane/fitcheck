@@ -2,7 +2,9 @@ services:
   fitcheck:
     build: .
     image: fitcheck
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     ports:
       - '127.0.0.1:3000:3000'
     volumes:

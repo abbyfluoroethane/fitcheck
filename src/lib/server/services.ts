@@ -3,7 +3,7 @@
 // src/lib/server/testing/fakes.ts.
 
 import { getDb } from './db';
-import { getEnv } from './env';
+import { getBaseEnv } from './env';
 import { createItemService, type ItemService } from './items';
 import { createPhotoService, type PhotoService } from './photos';
 
@@ -20,7 +20,7 @@ export function getServices(): Services {
 		const db = getDb();
 		shared = {
 			items: createItemService(db),
-			photos: createPhotoService(db, getEnv().photosDir)
+			photos: createPhotoService(db, getBaseEnv().photosDir)
 		};
 	}
 	return shared;

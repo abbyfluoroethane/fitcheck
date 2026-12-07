@@ -25,14 +25,19 @@ scripts/import-markdown.ts    one-time import
 src/
   app.css                     Tailwind and fluorokit imports
   app.html                    HTML shell
-  hooks.server.ts             migrations at start, session gate
+  hooks.server.ts             migrations and setup at start, setup gate, session gate
   lib/
     shared/types.ts           Item, Photo, filters, zod schemas   (client and server)
     shared/sections.ts        default sections                    (client and server)
+    setup/                    wizard steps, origin check, form result (client and server)
+    components/setup/         setup wizard screens
     components/ui/            shadcn-svelte components (vendored, do not edit)
     components/<area>/        components of one work package
     server/
-      env.ts                  the one reader of process.env
+      env.ts                  the one reader of process.env, overlay of stored settings
+      settings.ts             SettingsStore on the setting table, getSettings()
+      setup.ts                setup token, proof cookie, setup gate, startSetup, finishSetup
+      issuer-check.ts         checks the Pocket ID discovery document
       errors.ts               NotFoundError, ValidationError
       validate.ts             parseOrThrow(schema, input)
       db/schema.ts            drizzle schema
@@ -52,6 +57,7 @@ src/
     items/[id]/               item screen
     photos/[id]/[variant]/    photo files
     auth/login|callback|logout
+    setup/                    setup wizard, then the settings page
     mcp/                      MCP endpoint
     .well-known/oauth-protected-resource/   metadata for MCP clients
     healthz/                  liveness check
@@ -69,13 +75,13 @@ Claude ───> /mcp (mcp-auth.ts) ──> mcp/server.ts ──> mcp/tools.ts 
 Rules:
 
 - The web UI and the MCP tools call only `ItemService` and `PhotoService`. They do not import `db/`.
-- Only `items.ts` and `photos.ts` use the database. `items.ts` writes `item`, `tag` and `item_tag`, and reads `photo`. `photos.ts` writes `photo` and the files, and reads `item`.
+- Only `items.ts`, `photos.ts` and `settings.ts` use the database. `items.ts` writes `item`, `tag` and `item_tag`, and reads `photo`. `photos.ts` writes `photo` and the files, and reads `item`. `settings.ts` reads and writes `setting`.
 - Routes get the services from `getServices()`. Tests make services on a test database, or use the fakes.
-- Only `env.ts` reads `process.env`. Server code does not use `$env`, because the import script and the tests run outside SvelteKit.
+- Only `env.ts` reads `process.env`. `getBaseEnv()` gives the values that the server needs before the database opens. `getEnv()` adds the settings: each one from its env var, else from the `setting` table. An env var always wins. Server code does not use `$env`, because the import script and the tests run outside SvelteKit.
 
 ## Data model
 
-Four tables: `item`, `photo`, `tag`, `item_tag`. The schema is `src/lib/server/db/schema.ts`. All columns are typed. There are no JSON columns.
+Five tables: `item`, `photo`, `tag`, `item_tag`, `setting`. The schema is `src/lib/server/db/schema.ts`. All columns are typed. There are no JSON columns.
 
 - Ids of items and photos are ULIDs.
 - Datetimes are ISO 8601 UTC text. Dates are `YYYY-MM-DD` text.
@@ -84,6 +90,7 @@ Four tables: `item`, `photo`, `tag`, `item_tag`. The schema is `src/lib/server/d
 - An item is never deleted. `archived_at` hides it.
 - A partial unique index permits at most one primary photo per item. The photo service keeps it at exactly one when the item has photos.
 - Photo paths in the database are relative to `PHOTOS_DIR`.
+- `setting` holds key and value text. The keys are the env var names that the setup wizard stores (`SETTING_KEYS` in `env.ts`), `setup_completed_at` and `setup_token_hash`.
 
 To change the schema: edit `schema.ts`, run `npm run db:generate`, commit the new file in `drizzle/`. The server applies new migrations when it starts.
 
@@ -96,7 +103,9 @@ These files are the contracts between the work packages. Read them before you wr
 | `src/lib/shared/types.ts`                         | `Item`, `ItemDetail`, `Photo`, `ItemFilters`, `itemCreateSchema`, `itemUpdateSchema`, `itemFiltersSchema`, `photoUrl()` |
 | `src/lib/server/items.ts`                         | `ItemService`                                                                                                           |
 | `src/lib/server/photos.ts`                        | `PhotoService`, size constants, file layout                                                                             |
-| `src/lib/server/auth.ts`                          | `getSessionUser`, `beginLogin`, `completeLogin`, `logout`, `isPublicPath`                                               |
+| `src/lib/server/auth.ts`                          | `getSessionUser`, `beginLogin`, `completeLogin`, `logout`, `isPublicPath`, `decideLoginAccess`                          |
+| `src/lib/server/env.ts`                           | `getBaseEnv`, `getEnv`, `readBaseEnv`, `readEnv`, `SETTING_KEYS`, `Env.sources`                                         |
+| `src/lib/server/settings.ts`                      | `SettingsStore`, `getSettings`                                                                                          |
 | `src/lib/server/mcp-auth.ts`                      | `authenticateMcpRequest`, `mcpAuthErrorResponse`, `protectedResourceMetadata`                                           |
 | `src/lib/server/mcp/schemas.ts`                   | MCP tool names and input shapes                                                                                         |
 | `src/lib/server/testing/item-service.contract.ts` | Behavior of `ItemService`, as tests                                                                                     |
@@ -148,7 +157,8 @@ A builder does not change a contract in silence. If a change is necessary, make 
 
 ### Auth
 
-- `hooks.server.ts` requires a session for every path, except the paths in `isPublicPath`.
+- Before setup is complete, `hooks.server.ts` sends every path to `/setup`, except the open paths in `setupGate` (`setup.ts`). The wizard needs the setup token from the server log, its proof cookie, or an owner session.
+- After setup, `hooks.server.ts` requires a session for every path, except the paths in `isPublicPath`.
 - `/mcp` does its own auth (`mcp-auth.ts`). See `docs/mcp-auth.md`.
 - `DEV_AUTH_BYPASS=1` skips both. The server refuses it when `NODE_ENV=production`.
 
@@ -172,7 +182,7 @@ Docs, comments and commit messages use plain, short, common words and the active
 
 ## Environment variables
 
-`.env.example` has the full list. `npm run dev`, `npm run build`, `npm start` and the import script load `.env`.
+`.env.example` has the full list. Only `ORIGIN` is needed in production. The setup wizard stores the OIDC, session and MCP token settings in the database. Each env var in the table is an optional override of the stored value. `npm run dev`, `npm run build`, `npm start` and the import script load `.env`.
 
 | Name                                                  | Default                 | Use                                                             |
 | ----------------------------------------------------- | ----------------------- | --------------------------------------------------------------- |
@@ -181,9 +191,10 @@ Docs, comments and commit messages use plain, short, common words and the active
 | `MIGRATIONS_DIR`                                      | `drizzle`               | Migration files                                                 |
 | `ORIGIN`                                              | `http://localhost:5173` | Public URL. `adapter-node` also reads it                        |
 | `DEV_AUTH_BYPASS`                                     | off                     | `1` skips the login. Dev and tests only                         |
+| `SETUP_TOKEN`                                         | random at each start    | Token of the setup link                                         |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | none                    | Pocket ID client for the web login                              |
 | `OIDC_ALLOWED_SUBS`                                   | empty                   | Pocket ID user ids that can use the app                         |
-| `SESSION_SECRET`                                      | none                    | Signs the session cookie                                        |
+| `SESSION_SECRET`                                      | made at first start     | Signs the session cookie                                        |
 | `MCP_API_TOKEN`                                       | none                    | Static bearer token for `/mcp`                                  |
 | `MCP_RESOURCE`                                        | `${ORIGIN}/mcp`         | Resource URL of `/mcp`                                          |
 | `MCP_OAUTH_AUDIENCE`                                  | `MCP_RESOURCE`          | `aud` values that `/mcp` accepts                                |

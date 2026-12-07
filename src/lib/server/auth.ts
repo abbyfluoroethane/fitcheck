@@ -15,6 +15,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import * as client from 'openid-client';
 import { jwtVerify, SignJWT } from 'jose';
 import { getEnv, type Env } from './env';
+import { getSettings } from './settings';
 
 export const SESSION_COOKIE = 'fitcheck_session';
 /** Holds the OIDC state, nonce, PKCE verifier and returnTo between /auth/login and /auth/callback. */
@@ -91,6 +92,8 @@ export interface LoginState {
 	nonce: string;
 	codeVerifier: string;
 	returnTo: string;
+	/** True for a login that the setup wizard started. See decideLoginAccess. */
+	setup?: boolean;
 }
 
 export async function signLoginState(
@@ -126,7 +129,13 @@ export async function verifyLoginState(
 		) {
 			return null;
 		}
-		return { state, nonce, codeVerifier, returnTo: cleanReturnTo(returnTo) };
+		return {
+			state,
+			nonce,
+			codeVerifier,
+			returnTo: cleanReturnTo(returnTo),
+			...(payload.setup === true ? { setup: true } : {})
+		};
 	} catch {
 		return null;
 	}
@@ -142,6 +151,24 @@ export function isAllowedSub(
 	allowAnyUser = false
 ): boolean {
 	return allowAnyUser || allowedSubs.includes(sub);
+}
+
+/**
+ * Decides if a Pocket ID user may sign in, and if the login claims the app for that user.
+ * A login that the setup wizard started (`setupMode`) claims the app when OIDC_ALLOWED_SUBS is
+ * not set by an env var: the server then stores `sub` as the only allowed user. Else the normal
+ * allow-list check applies.
+ */
+export function decideLoginAccess(
+	sub: string,
+	env: Pick<Env, 'oidc' | 'sources'>,
+	setupMode: boolean
+): { allowed: boolean; claim: boolean } {
+	if (setupMode && env.sources.OIDC_ALLOWED_SUBS !== 'env') return { allowed: true, claim: true };
+	return {
+		allowed: isAllowedSub(sub, env.oidc.allowedSubs, env.oidc.allowAnyUser),
+		claim: false
+	};
 }
 
 export interface OidcSettings {
@@ -168,7 +195,8 @@ const isHttps = (env: Env) => env.origin.startsWith('https://');
 let discovered: { key: string; config: Promise<client.Configuration> } | null = null;
 
 function getConfiguration(settings: OidcSettings): Promise<client.Configuration> {
-	const cacheKey = `${settings.issuer}|${settings.clientId}`;
+	// The secret is part of the key, so a new secret from the setup wizard takes effect at once.
+	const cacheKey = `${settings.issuer}|${settings.clientId}|${settings.clientSecret}`;
 	if (discovered?.key !== cacheKey) {
 		const options = settings.issuer.startsWith('http://')
 			? { execute: [client.allowInsecureRequests] }
@@ -208,9 +236,15 @@ export async function getSessionUser(event: RequestEvent): Promise<SessionUser |
 /**
  * Starts the login. Sets LOGIN_COOKIE and gives the Pocket ID URL to redirect the browser to.
  * `returnTo` is a path on this site ("/" when not safe) to open after the login.
+ * `options.setup` marks a login that the setup wizard started (see decideLoginAccess). Only the
+ * wizard sets it, after its own access check. The signed login state carries it.
  * With DEV_AUTH_BYPASS=1 it gives the return path and does not call Pocket ID.
  */
-export async function beginLogin(event: RequestEvent, returnTo: string): Promise<URL> {
+export async function beginLogin(
+	event: RequestEvent,
+	returnTo: string,
+	options: { setup?: boolean } = {}
+): Promise<URL> {
 	const env = getEnv();
 	const safeReturnTo = cleanReturnTo(returnTo);
 	if (env.devAuthBypass) return new URL(safeReturnTo, env.origin);
@@ -223,7 +257,8 @@ export async function beginLogin(event: RequestEvent, returnTo: string): Promise
 		state: client.randomState(),
 		nonce: client.randomNonce(),
 		codeVerifier: client.randomPKCECodeVerifier(),
-		returnTo: safeReturnTo
+		returnTo: safeReturnTo,
+		...(options.setup ? { setup: true } : {})
 	};
 	event.cookies.set(LOGIN_COOKIE, await signLoginState(login, settings.secret), {
 		httpOnly: true,
@@ -244,7 +279,8 @@ export async function beginLogin(event: RequestEvent, returnTo: string): Promise
 
 /**
  * Finishes the login on /auth/callback: checks state and nonce, exchanges the code, checks
- * OIDC_ALLOWED_SUBS, sets SESSION_COOKIE and clears LOGIN_COOKIE.
+ * OIDC_ALLOWED_SUBS (or claims the app, see decideLoginAccess), sets SESSION_COOKIE and clears
+ * LOGIN_COOKIE.
  * Gives the path to redirect to. Throws an Error with a plain message when the login fails.
  */
 export async function completeLogin(event: RequestEvent): Promise<{ returnTo: string }> {
@@ -274,9 +310,9 @@ export async function completeLogin(event: RequestEvent): Promise<{ returnTo: st
 		throw new Error('Pocket ID did not accept the login.');
 	}
 	if (!claims?.sub) throw new Error('Pocket ID did not send a user id.');
-	if (!isAllowedSub(claims.sub, env.oidc.allowedSubs, env.oidc.allowAnyUser)) {
-		throw new Error('This Pocket ID user may not use fitcheck.');
-	}
+	const access = decideLoginAccess(claims.sub, env, login.setup === true);
+	if (!access.allowed) throw new Error('This Pocket ID user may not use fitcheck.');
+	if (access.claim) getSettings().set({ OIDC_ALLOWED_SUBS: claims.sub });
 
 	const str = (value: unknown) => (typeof value === 'string' && value ? value : null);
 	const user: SessionUser = {

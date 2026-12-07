@@ -1,44 +1,66 @@
 # Deploy
 
-This page shows how to run fitcheck with Docker compose, back it up and restore it.
+This page shows how to run fitcheck with Docker compose, set it up, back it up and restore it.
 
 ## 1. Run with Docker compose
 
-1. Copy the config: `cp .env.example .env`.
-2. Edit `.env` (see the next section).
-3. Make the data directory. The container runs as user `node` (uid 1000): `mkdir -p data && sudo chown 1000:1000 data`.
-4. Start: `docker compose up -d --build`.
-5. Check: `curl localhost:3000/healthz`.
+1. Make a `.env` file with one line, the public URL: `echo 'ORIGIN=https://fitcheck.example.com' > .env`.
+2. Make the data directory. The container runs as user `node` (uid 1000): `mkdir -p data && sudo chown 1000:1000 data`.
+3. Start: `docker compose up -d --build`.
+4. Check: `curl localhost:3000/healthz`.
+5. Find the setup link in the log: `docker compose logs fitcheck`. The line starts with `fitcheck setup: open`.
+6. Open the link in your browser and follow the steps.
 
 The app applies the database migrations when it starts. The `data/` directory holds the database (`fitcheck.db`) and the photos (`photos/`).
 
-## 2. Production `.env`
+## 2. First start
 
-| Name                                                     | Value                                                                                  |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `ORIGIN`                                                 | The public URL, with `https`, no trailing slash                                        |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`    | From the Pocket ID web client                                                          |
-| `OIDC_ALLOWED_SUBS`                                      | Your Pocket ID user id. Required: empty lets nobody in, unless `OIDC_ALLOW_ANY_USER=1` |
-| `SESSION_SECRET`                                         | Make one with `openssl rand -base64 32`                                                |
-| `MCP_API_TOKEN`                                          | Optional. A static token for clients that have no OAuth                                |
-| `MCP_RESOURCE`, `MCP_OAUTH_AUDIENCE`, `MCP_OAUTH_SCOPES` | Optional. See [mcp-auth.md](mcp-auth.md)                                               |
+Until setup is complete, every page except the setup wizard sends you to `/setup`. The wizard needs the setup link, so a visitor who finds the server first cannot set it up.
+
+- The server makes a new link each time it starts, until setup is complete. Only a hash of the token goes in the database. An old link stops working after a restart.
+- To choose the token yourself, set `SETUP_TOKEN` (22 characters or more).
+- The wizard steps: public URL, Pocket ID server, login client, sign in, Claude connector, done.
+- The sign-in step stores the Pocket ID user you sign in with as the only allowed user (`OIDC_ALLOWED_SUBS`).
+- When you finish, the server deletes the token. The link never works again. `/setup` then needs a normal sign-in, and it is the Settings page.
+- `/healthz` and `/mcp` work during setup. `/mcp` accepts `MCP_API_TOKEN` if you set it. OAuth tokens work after the Pocket ID steps.
+- The server makes and stores a `SESSION_SECRET` on the first start, unless you set one.
+
+An install that sets the full login config in env vars (`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `SESSION_SECRET` and `OIDC_ALLOWED_SUBS`) skips the wizard. The server marks setup complete when it starts.
+
+## 3. Env vars
+
+All settings except `ORIGIN` are optional. The wizard stores the values in the `setting` table of the database. An env var wins over a stored value, and the wizard shows it as read-only.
+
+| Name                                                     | Value                                                                              |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `ORIGIN`                                                 | Required. The public URL, with `https`, no trailing slash                          |
+| `SETUP_TOKEN`                                            | Optional. A setup token of your choice                                             |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`    | Optional. From the Pocket ID web client                                            |
+| `OIDC_ALLOWED_SUBS`                                      | Optional. Pocket ID user ids. Empty lets nobody in, unless `OIDC_ALLOW_ANY_USER=1` |
+| `SESSION_SECRET`                                         | Optional. 32 characters or more. Make one with `openssl rand -base64 32`           |
+| `MCP_API_TOKEN`                                          | Optional. A static token for clients that have no OAuth                            |
+| `MCP_RESOURCE`, `MCP_OAUTH_AUDIENCE`, `MCP_OAUTH_SCOPES` | Optional. See [mcp-auth.md](mcp-auth.md)                                           |
 
 Do not set `DEV_AUTH_BYPASS`. The server refuses to start when it is `1` in production. The image already sets `DATABASE_PATH`, `PHOTOS_DIR`, `MIGRATIONS_DIR`, `PORT` and `BODY_SIZE_LIMIT` (30 MB).
 
-## 3. Reverse proxy
+The database holds the stored secrets as plain text. Protect `data/` and the backups like `.env`.
+
+## 4. Reverse proxy
 
 - Serve the app over HTTPS. Claude and the login need it.
-- `ORIGIN` must equal the public URL exactly. If it differs, form posts fail.
+- `ORIGIN` must equal the public URL exactly. If it differs, form posts and the sign-in fail. The wizard warns you on its public URL step.
 - Set the upload limit of the proxy to 30 MB or more. For nginx: `client_max_body_size 30m;`.
 - Pocket ID and fitcheck must be reachable from the internet, because Claude connects from the Anthropic network.
 
-## 4. Pocket ID
+## 5. Pocket ID
 
-Web login: make an OIDC client in Pocket ID. Set the callback URL to `${ORIGIN}/auth/callback`. Put the client ID and secret in `.env`.
+The wizard shows what to make in Pocket ID, with copy buttons.
+
+Web login: make an OIDC client in Pocket ID. Set the callback URL to `${ORIGIN}/auth/callback`. Keep it a confidential client. Paste the client ID and secret in the wizard, or put them in `.env`.
 
 MCP: see [mcp-auth.md](mcp-auth.md). It uses a separate client.
 
-## 5. Backup
+## 6. Backup
 
 The database runs in WAL mode. Recent writes can sit in the `-wal` file. A plain file copy of the live database can miss them or give a broken copy. Use the SQLite backup command:
 
@@ -52,7 +74,7 @@ docker compose exec fitcheck sqlite3 /data/fitcheck.db ".backup '/data/backup/fi
 restic -r <repo> backup data/backup/fitcheck.db data/photos
 ```
 
-## 6. Restore
+## 7. Restore
 
 1. Stop the app: `docker compose down`.
 2. Put the backup database at `data/fitcheck.db`. Delete `data/fitcheck.db-wal` and `data/fitcheck.db-shm` if they exist.
@@ -62,7 +84,7 @@ restic -r <repo> backup data/backup/fitcheck.db data/photos
 
 With restic: `restic -r <repo> restore latest --target /tmp/restore`, then copy the files as in steps 2 and 3.
 
-## 7. First import
+## 8. First import
 
 `docker compose exec fitcheck npm run import:markdown` does not work. The image has no `tsx` and no `scripts/`. Import on a machine that has the repo:
 

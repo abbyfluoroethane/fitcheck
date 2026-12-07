@@ -16,5 +16,7 @@ export const GET: RequestHandler = async (event) => {
 			headers: { 'content-type': 'text/plain; charset=utf-8' }
 		});
 	}
-	redirect(303, url);
+	// SvelteKit 3 refuses an external redirect without this option. The URL is the Pocket ID
+	// authorization URL from discovery, or a path on this site with DEV_AUTH_BYPASS=1.
+	redirect(303, url, { external: true });
 };
