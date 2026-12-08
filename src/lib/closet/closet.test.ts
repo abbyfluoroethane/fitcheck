@@ -1,14 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { createFakeServices } from '../server/testing/fakes';
 import type { Item } from '../shared/types';
+import { TINY_JPEG } from '../server/testing/fakes';
 import {
 	activeFilterCount,
+	activeFilters,
 	clearFilters,
+	closetEmpty,
+	closetTitle,
 	closetUrl,
+	closetView,
+	groupByCategory,
 	groupBySection,
+	hasFilters,
+	itemCount,
 	parseClosetState
 } from './filters';
-import { loadCloset } from './load';
+import { CLOSET_LIMIT, loadCloset } from './load';
 
 const parse = (query: string) => parseClosetState(new URLSearchParams(query));
 
@@ -20,6 +28,7 @@ describe('parseClosetState', () => {
 			color: null,
 			tag: null,
 			status: null,
+			noPhoto: false,
 			q: null,
 			archived: false
 		});
@@ -27,25 +36,31 @@ describe('parseClosetState', () => {
 
 	it('reads every parameter', () => {
 		expect(
-			parse('category=shoes&section=Boots&color=black&tag=Warm&status=love&q=suede&archived=1')
+			parse(
+				'category=shoes&section=Boots&color=black&tag=Warm&status=love&photo=none&q=suede&archived=1'
+			)
 		).toEqual({
 			category: 'shoes',
 			section: 'Boots',
 			color: 'black',
 			tag: 'warm',
 			status: 'love',
+			noPhoto: true,
 			q: 'suede',
 			archived: true
 		});
 	});
 
 	it('falls back to defaults for bad values', () => {
-		expect(parse('category=hats&status=great&archived=yes&section=%20%20&tag=&q=%20')).toEqual({
+		expect(
+			parse('category=hats&status=great&archived=yes&photo=some&section=%20%20&tag=&q=%20')
+		).toEqual({
 			category: null,
 			section: null,
 			color: null,
 			tag: null,
 			status: null,
+			noPhoto: false,
 			q: null,
 			archived: false
 		});
@@ -61,7 +76,7 @@ describe('closetUrl', () => {
 
 	it('round trips with parseClosetState', () => {
 		const state = parse(
-			'category=bottoms&section=Jeans&color=blue&tag=warm&status=donate&q=wide&archived=1'
+			'category=bottoms&section=Jeans&color=blue&tag=warm&status=donate&photo=none&q=wide&archived=1'
 		);
 		const url = new URL(closetUrl(state), 'http://x');
 		expect(parseClosetState(url.searchParams)).toEqual(state);
@@ -83,6 +98,57 @@ describe('closetUrl', () => {
 			archived: false
 		});
 		expect(closetUrl(clearFilters(state))).toBe('/closet?category=shoes');
+	});
+});
+
+describe('active filters', () => {
+	it('lists each filter with the state without it', () => {
+		const state = parse(
+			'category=tops&section=T-shirts&color=red&tag=warm&status=rarely&photo=none&archived=1&q=x'
+		);
+		const filters = activeFilters(state);
+		expect(filters.map((f) => f.label)).toEqual([
+			'T-shirts',
+			'Color: red',
+			'Tag: warm',
+			'Rarely worn',
+			'No photo',
+			'With archived'
+		]);
+		expect(filters[1].without).toEqual({ ...state, color: null });
+		expect(closetUrl(filters[4].without)).not.toContain('photo=');
+		expect(activeFilterCount(state)).toBe(6);
+	});
+
+	it('counts the search text in hasFilters, not in the filter count', () => {
+		expect(activeFilterCount(parse('q=tee'))).toBe(0);
+		expect(hasFilters(parse('q=tee'))).toBe(true);
+		expect(hasFilters(parse('category=tops'))).toBe(false);
+	});
+});
+
+describe('closet view and empty states', () => {
+	it('picks the view', () => {
+		expect(closetView(parse(''))).toBe('categories');
+		expect(closetView(parse('category=tops'))).toBe('sections');
+		expect(closetView(parse('category=tops&status=love'))).toBe('sections');
+		expect(closetView(parse('category=tops&section=T-shirts'))).toBe('flat');
+		expect(closetView(parse('q=tee'))).toBe('flat');
+	});
+
+	it('says why the list is empty', () => {
+		expect(closetEmpty(parse(''), 3)).toBeNull();
+		expect(closetEmpty(parse(''), 0)).toBe('catalog');
+		expect(closetEmpty(parse('category=shoes'), 0)).toBe('category');
+		expect(closetEmpty(parse('category=shoes&q=x'), 0)).toBe('no-match');
+		expect(closetEmpty(parse('status=love'), 0)).toBe('no-match');
+	});
+
+	it('names the screen and counts items', () => {
+		expect(closetTitle(parse(''))).toBe('Closet');
+		expect(closetTitle(parse('category=dresses_skirts'))).toBe('Dresses and skirts');
+		expect(itemCount(1)).toBe('1 item');
+		expect(itemCount(0)).toBe('0 items');
 	});
 });
 
@@ -115,6 +181,18 @@ describe('groupBySection', () => {
 
 	it('gives no group for no items', () => {
 		expect(groupBySection([], { bottoms: ['Jeans'] })).toEqual([]);
+	});
+
+	it('groups the sections by category with counts', () => {
+		const groups = groupBySection(
+			[item('1', 'Boots', 'shoes'), item('2', 'Jeans'), item('3', 'Shorts'), item('4', 'Jeans')],
+			{ bottoms: ['Jeans', 'Shorts'] }
+		);
+		const categories = groupByCategory(groups);
+		expect(categories.map((c) => [c.category, c.count, c.sections.length])).toEqual([
+			['bottoms', 3, 2],
+			['shoes', 1, 1]
+		]);
 	});
 });
 
@@ -170,6 +248,37 @@ describe('loadCloset', () => {
 		expect((await loadCloset(services, url('category=bottoms'))).items).toHaveLength(3);
 		const all = await loadCloset(services, url('category=bottoms&archived=1'));
 		expect(all.items).toHaveLength(4);
+	});
+
+	it('shows only items with no photo', async () => {
+		const services = await setup();
+		const [first] = await services.items.search({ text: 'Blue jeans' });
+		await services.photos.save(first.id, TINY_JPEG);
+		const data = await loadCloset(services, url('category=bottoms&photo=none'));
+		expect(data.items.map((i) => i.name).sort()).toEqual(['Black jeans', 'Cut-offs']);
+	});
+
+	it('cuts the list at the limit and says so', async () => {
+		const services = createFakeServices();
+		for (let i = 0; i <= CLOSET_LIMIT; i++)
+			await services.items.create({ category: 'tops', section: 'T-shirts', name: `Tee ${i}` });
+		const all = await loadCloset(services, url(''));
+		expect(all.items).toHaveLength(CLOSET_LIMIT);
+		expect(all.truncated).toBe(true);
+		const bare = await loadCloset(services, url('photo=none'));
+		expect(bare.items).toHaveLength(CLOSET_LIMIT);
+		expect(bare.truncated).toBe(true);
+		const one = await loadCloset(services, url('q=Tee%20500'));
+		expect(one.truncated).toBe(false);
+	});
+
+	it('does not cut a list of exactly the limit', async () => {
+		const services = createFakeServices();
+		for (let i = 0; i < CLOSET_LIMIT; i++)
+			await services.items.create({ category: 'tops', section: 'T-shirts', name: `Tee ${i}` });
+		const all = await loadCloset(services, url(''));
+		expect(all.items).toHaveLength(CLOSET_LIMIT);
+		expect(all.truncated).toBe(false);
 	});
 
 	it('gives colors and tags for the filters', async () => {
