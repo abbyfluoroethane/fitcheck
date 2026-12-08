@@ -88,8 +88,14 @@ jobs:
             -H 'content-type: application/json' \
             -H 'accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q get_item
-          # A request with no token gets 401.
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3000/mcp)" = 401
+          # An MCP request with no token gets 401. It must send JSON: a bare POST gets 403
+          # from the cross-site form check of SvelteKit before MCP auth runs.
+          status="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/mcp \
+            -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
+          echo "MCP with no token: $status"
+          test "$status" = 401
       - name: Show the container log
         if: always()
         run: docker logs smoke || true
