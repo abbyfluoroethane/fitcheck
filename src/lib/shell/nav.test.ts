@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CategorySections } from '../shared/types';
-import { addUrl, closetNav, initials, itemUrl, navSection, totalCount } from './nav';
+import { addUrl, addUrlFor, closetNav, initials, itemUrl, navSection, totalCount } from './nav';
 
 const categories: CategorySections[] = [
 	{ category: 'tops', label: 'Tops', count: 3, sections: [] },
@@ -51,5 +51,25 @@ describe('initials', () => {
 		expect(initials('abby')).toBe('A');
 		expect(initials('Ana Maria Lopez')).toBe('AL');
 		expect(initials('  ')).toBe('?');
+	});
+});
+
+describe('addUrlFor', () => {
+	const at = (path: string) => addUrlFor(new URL(path, 'http://localhost'));
+
+	it('gives the plain add link outside the closet', () => {
+		expect(at('/')).toBe('/add');
+		expect(at('/items/abc')).toBe('/add');
+	});
+
+	it('carries the category and the section of a closet address', () => {
+		expect(at('/closet?category=tops&section=T-shirts&color=red')).toBe(
+			'/add?category=tops&section=T-shirts'
+		);
+	});
+
+	it('drops a section with no category and an unknown category', () => {
+		expect(at('/closet?section=T-shirts')).toBe('/add');
+		expect(at('/closet?category=hats&section=x')).toBe('/add');
 	});
 });

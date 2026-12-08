@@ -111,14 +111,14 @@
 			variant="outline"
 			spacing={2}
 			aria-labelledby="category-label"
-			class="grid w-full grid-cols-3"
+			class="grid w-full grid-cols-3 items-stretch"
 			value={category}
 			onValueChange={chooseCategory}
 		>
 			{#each CATEGORIES as value (value)}
 				<ToggleGroup.Item
 					{value}
-					class="h-auto min-h-16 flex-col gap-1 px-1 py-2 text-xs leading-tight whitespace-normal data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground"
+					class="h-full min-h-18 flex-col gap-1 px-1 py-2 text-xs leading-tight whitespace-normal data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground"
 				>
 					<CategoryIcon category={value} class="size-5" />
 					{CATEGORY_LABELS[value]}

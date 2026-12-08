@@ -1,7 +1,7 @@
 // The data of the app shell: the page meta that every screen gives, and the sidebar entries.
 // Plain functions, client and server. The shell components are in src/lib/components/shell/.
 
-import { closetUrl } from '../closet/filters';
+import { CLOSET_PATH, closetUrl, parseClosetState } from '../closet/filters';
 import type { Category, CategorySections } from '../shared/types';
 
 /** One step of the breadcrumb in the header. The last crumb is the page and has no href. */
@@ -33,6 +33,16 @@ export function addUrl(defaults: { category?: Category | null; section?: string 
 	if (defaults.section) params.set('section', defaults.section);
 	const query = params.toString();
 	return query ? `${ADD_PATH}?${query}` : ADD_PATH;
+}
+
+/**
+ * The add link for the current address. On a closet address it carries the category and the
+ * section, so the new item lands where the owner is looking.
+ */
+export function addUrlFor(url: { pathname: string; searchParams: { toString(): string } }): string {
+	if (url.pathname !== CLOSET_PATH) return addUrl();
+	const state = parseClosetState(new URLSearchParams(url.searchParams.toString()));
+	return addUrl({ category: state.category, section: state.category ? state.section : null });
 }
 
 /** One category under Closet in the sidebar. */

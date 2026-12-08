@@ -2,7 +2,8 @@
 	// The bar over every screen in the app shell: the sidebar trigger, the breadcrumb and the
 	// add button. From the header of the sidebar-07 block.
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import type { Crumb } from '../../shell/nav';
+	import { page } from '$app/state';
+	import { addUrlFor, type Crumb } from '../../shell/nav';
 	import * as Breadcrumb from '../ui/breadcrumb';
 	import { Button } from '../ui/button';
 	import { Separator } from '../ui/separator';
@@ -47,7 +48,7 @@
 			</Breadcrumb.List>
 		</Breadcrumb.Root>
 		{#if showAdd}
-			<Button href="/add" size="sm" variant="outline" class="md:hidden">
+			<Button href={addUrlFor(page.url)} size="sm" variant="outline" class="md:hidden">
 				<PlusIcon />
 				Add
 			</Button>

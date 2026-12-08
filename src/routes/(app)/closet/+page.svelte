@@ -1,6 +1,5 @@
 <script lang="ts">
 	// The closet screen: search, filters and the grid of items. The URL holds the state.
-	import PlusIcon from '@lucide/svelte/icons/plus';
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import {
 		closetEmpty,
@@ -24,9 +23,7 @@
 		SectionHeading
 	} from '#lib/components/shared/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
-	import { Button } from '#lib/components/ui/button/index.ts';
 	import { CATEGORY_LABELS } from '#lib/shared/types.ts';
-	import { addUrl } from '#lib/shell/nav.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -40,14 +37,7 @@
 </script>
 
 <Page>
-	<PageHeader title={data.title} {description}>
-		{#snippet actions()}
-			<Button href={addUrl({ category: data.state.category, section: data.state.section })}>
-				<PlusIcon data-icon="inline-start" />
-				Add item
-			</Button>
-		{/snippet}
-	</PageHeader>
+	<PageHeader title={data.title} {description} />
 
 	{#if empty !== 'catalog' && empty !== 'category'}
 		<div class="grid grid-cols-[minmax(0,1fr)] gap-3">

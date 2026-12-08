@@ -8,7 +8,8 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import ShirtIcon from '@lucide/svelte/icons/shirt';
 	import type { Category } from '../../shared/types';
-	import type { NavCategory, NavSection } from '../../shell/nav';
+	import { page } from '$app/state';
+	import { addUrlFor, type NavCategory, type NavSection } from '../../shell/nav';
 	import * as Collapsible from '../ui/collapsible';
 	import * as Sidebar from '../ui/sidebar';
 
@@ -37,7 +38,7 @@
 					class="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground data-active:bg-primary data-active:text-primary-foreground"
 				>
 					{#snippet child({ props })}
-						<a href="/add" {...props}>
+						<a href={addUrlFor(page.url)} {...props}>
 							<PlusIcon />
 							<span>Add item</span>
 						</a>
