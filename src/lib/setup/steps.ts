@@ -1,13 +1,25 @@
 // The steps of the setup wizard, in order. Client and server.
 
 export const SETUP_STEPS = [
-	{ id: 'welcome', title: 'welcome' },
-	{ id: 'origin', title: 'public URL' },
-	{ id: 'issuer', title: 'Pocket ID server' },
-	{ id: 'client', title: 'login client' },
-	{ id: 'owner', title: 'sign in' },
-	{ id: 'connector', title: 'Claude connector' },
-	{ id: 'done', title: 'done' }
+	{ id: 'welcome', title: 'Welcome', purpose: 'See what you need and what setup does.' },
+	{ id: 'origin', title: 'Public URL', purpose: 'Check the address that fitcheck uses.' },
+	{
+		id: 'issuer',
+		title: 'Pocket ID server',
+		purpose: 'Connect fitcheck to your Pocket ID server.'
+	},
+	{
+		id: 'client',
+		title: 'Login client',
+		purpose: 'Make a login client for fitcheck in Pocket ID.'
+	},
+	{ id: 'owner', title: 'Sign in', purpose: 'Sign in with Pocket ID to become the owner.' },
+	{
+		id: 'connector',
+		title: 'Claude connector',
+		purpose: 'Let Claude search your closet and see the photos.'
+	},
+	{ id: 'done', title: 'Done', purpose: 'Finish setup and open fitcheck.' }
 ] as const;
 
 export type SetupStepId = (typeof SETUP_STEPS)[number]['id'];
@@ -32,6 +44,9 @@ export function previousStep(id: SetupStepId): SetupStepId | null {
 	const index = stepIndex(id);
 	return index > 0 ? SETUP_STEPS[index - 1].id : null;
 }
+
+/** The entry of a step. */
+export const stepOf = (id: SetupStepId) => SETUP_STEPS[stepIndex(id)];
 
 /** The address of a step. */
 export const stepUrl = (id: SetupStepId): `/setup?step=${SetupStepId}` => `/setup?step=${id}`;

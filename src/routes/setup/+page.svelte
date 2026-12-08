@@ -1,33 +1,69 @@
 <script lang="ts">
-	// The setup wizard. Work package D owns this file. This is a stub: it shows the step name
-	// and has no forms yet. The server logic in +page.server.ts works.
+	// The setup wizard: one card per step, with the step indicator over it. No sidebar.
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
+	import ClientStep from '#lib/components/setup/client-step.svelte';
+	import ConnectorStep from '#lib/components/setup/connector-step.svelte';
+	import DoneStep from '#lib/components/setup/done-step.svelte';
+	import IssuerStep from '#lib/components/setup/issuer-step.svelte';
+	import OriginStep from '#lib/components/setup/origin-step.svelte';
+	import OwnerStep from '#lib/components/setup/owner-step.svelte';
+	import SetupLocked from '#lib/components/setup/setup-locked.svelte';
+	import StepIndicator from '#lib/components/setup/step-indicator.svelte';
+	import WelcomeStep from '#lib/components/setup/welcome-step.svelte';
 	import { CenteredPage } from '#lib/components/shared/index.ts';
-	import * as Card from '#lib/components/ui/card/index.ts';
-	import { SETUP_STEPS } from '#lib/setup/steps.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import { SETTINGS_PATH } from '#lib/shell/nav.ts';
+	import type { SetupFormResult } from '#lib/setup/form.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
-	const step = $derived(
-		data.locked ? null : (SETUP_STEPS.find((entry) => entry.id === data.step) ?? null)
-	);
+	const result: SetupFormResult | null = $derived(form ?? null);
 </script>
 
-<svelte:head><title>Setup - fitcheck</title></svelte:head>
-
 <CenteredPage width="lg">
-	<Card.Root>
-		<Card.Header>
-			<Card.Title>
-				{data.locked ? 'Open the setup link' : step ? `Setup: ${step.title}` : 'Setup'}
-			</Card.Title>
-			<Card.Description>
-				{#if data.locked}
-					The server log shows the setup link. Open that link to start.
-				{:else}
-					Work package D builds this screen.
-				{/if}
-			</Card.Description>
-		</Card.Header>
-	</Card.Root>
+	{#if data.locked}
+		<SetupLocked />
+	{:else}
+		{#if data.complete}
+			<Button variant="ghost" size="sm" href={SETTINGS_PATH} class="-mb-2 self-start">
+				<ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
+				Settings
+			</Button>
+		{/if}
+		<StepIndicator
+			progress={{
+				current: data.step,
+				complete: data.complete,
+				issuerSaved: data.settings.OIDC_ISSUER.saved,
+				clientSaved: data.settings.OIDC_CLIENT_ID.saved && data.settings.OIDC_CLIENT_SECRET.saved,
+				ownerSignedIn: data.owner !== null
+			}}
+		/>
+		{#if data.step === 'welcome'}
+			<WelcomeStep />
+		{:else if data.step === 'origin'}
+			<OriginStep origin={data.origin} requestOrigin={data.requestOrigin} />
+		{:else if data.step === 'issuer'}
+			<IssuerStep setting={data.settings.OIDC_ISSUER} {result} />
+		{:else if data.step === 'client'}
+			<ClientStep
+				callbackUrl={data.callbackUrl}
+				clientId={data.settings.OIDC_CLIENT_ID}
+				clientSecret={data.settings.OIDC_CLIENT_SECRET}
+				{result}
+			/>
+		{:else if data.step === 'owner'}
+			<OwnerStep
+				owner={data.owner}
+				loginReady={data.loginReady}
+				ownerFromEnv={data.settings.OIDC_ALLOWED_SUBS.source === 'env'}
+				{result}
+			/>
+		{:else if data.step === 'connector'}
+			<ConnectorStep mcpUrl={data.mcpUrl} apiToken={data.settings.MCP_API_TOKEN} {result} />
+		{:else}
+			<DoneStep complete={data.complete} {result} />
+		{/if}
+	{/if}
 </CenteredPage>
