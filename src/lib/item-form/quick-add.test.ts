@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../server/errors';
 import { TINY_JPEG, createFakeServices } from '../server/testing/fakes';
-import { quickAdd, quickAddDefaults, quickAddNextUrl } from './quick-add';
+import {
+	quickAdd,
+	quickAddDefaults,
+	quickAddEnd,
+	quickAddIntent,
+	quickAddIssues
+} from './quick-add';
 
 const form = (fields: Record<string, string | File>) => {
 	const data = new FormData();
@@ -52,11 +58,35 @@ describe('quickAdd', () => {
 		expect(await services.items.count()).toBe(1);
 	});
 
-	it('builds the address of the next empty form', async () => {
+	it('reads the button that the user pressed', () => {
+		expect(quickAddIntent(form({ intent: 'open' }))).toBe('open');
+		expect(quickAddIntent(form({ intent: 'next' }))).toBe('next');
+		expect(quickAddIntent(form({}))).toBe('next');
+	});
+
+	it('stays on the screen after "next"', async () => {
+		const result = await quickAdd(createFakeServices(), form(base));
+		if (!result.ok) throw new Error('expected a saved item');
+		const end = quickAddEnd(result, 'next');
+		expect(end).toEqual({ kind: 'next', saved: { id: result.item.id, name: 'Black tee' } });
+	});
+
+	it('goes to the item after "open"', async () => {
+		const result = await quickAdd(createFakeServices(), form(base));
+		if (!result.ok) throw new Error('expected a saved item');
+		expect(quickAddEnd(result, 'open')).toEqual({ kind: 'open', url: `/items/${result.item.id}` });
+	});
+
+	it('goes to the item with a photo error when the photo is refused, even after "next"', async () => {
 		const services = createFakeServices();
-		const result = await quickAdd(services, form(base));
-		const url = quickAddNextUrl(result.ok ? result.item : (undefined as never));
-		expect(url).toMatch(/^\/add\?category=tops&section=T-shirts&saved=/);
+		services.photos.save = () =>
+			Promise.reject(new ValidationError([{ path: '', message: 'Not an image' }]));
+		const result = await quickAdd(services, form({ ...base, photo: jpeg() }));
+		if (!result.ok) throw new Error('expected a saved item');
+		expect(quickAddEnd(result, 'next')).toEqual({
+			kind: 'open',
+			url: `/items/${result.item.id}?photoError=1`
+		});
 	});
 });
 
@@ -70,5 +100,24 @@ describe('quickAddDefaults', () => {
 			category: '',
 			section: ''
 		});
+	});
+});
+
+describe('quickAddIssues', () => {
+	it('says what to do when a required field is empty', async () => {
+		const result = await quickAdd(
+			createFakeServices(),
+			form({ category: '', section: '', name: '' })
+		);
+		if (result.ok) throw new Error('expected issues');
+		const messages = Object.fromEntries(
+			quickAddIssues(result.issues).map((i) => [i.path, i.message])
+		);
+		expect(messages.name).toBe('Enter a name for this item.');
+		expect(messages.category).toBe('Choose a category.');
+	});
+	it('keeps other messages', () => {
+		const issues = [{ path: 'color', message: 'Too long' }];
+		expect(quickAddIssues(issues)).toEqual(issues);
 	});
 });

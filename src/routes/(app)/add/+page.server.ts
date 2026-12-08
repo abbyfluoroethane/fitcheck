@@ -2,22 +2,25 @@
 
 import { fail, redirect } from '@sveltejs/kit';
 import { getServices } from '#lib/server/services.ts';
-import { quickAdd, quickAddDefaults, quickAddNextUrl } from '#lib/item-form/quick-add.ts';
+import {
+	quickAdd,
+	quickAddDefaults,
+	quickAddEnd,
+	quickAddIntent,
+	quickAddIssues
+} from '#lib/item-form/quick-add.ts';
 import { issuesToMap } from '#lib/item-form/form.ts';
 import type { PageMeta } from '#lib/shell/nav.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url }) => {
 	const { items } = getServices();
-	const defaults = quickAddDefaults(url.searchParams);
-	const savedId = url.searchParams.get('saved');
-	const saved = savedId ? await items.get(savedId) : null;
 	const meta: PageMeta = { title: 'Add item', crumbs: [{ label: 'Add item' }] };
 	return {
 		...meta,
 		categorySections: await items.listSections(),
-		defaults,
-		saved: saved ? { id: saved.id, name: saved.name } : null
+		colors: await items.listColors(),
+		defaults: quickAddDefaults(url.searchParams)
 	};
 };
 
@@ -26,9 +29,13 @@ export const actions: Actions = {
 		const data = await request.formData();
 		const result = await quickAdd(getServices(), data);
 		if (!result.ok) {
-			return fail(400, { issues: issuesToMap(result.issues), values: result.values });
+			return fail(400, {
+				issues: issuesToMap(quickAddIssues(result.issues)),
+				values: result.values
+			});
 		}
-		if (result.photoFailed) redirect(303, `/items/${result.item.id}?photoError=1`);
-		redirect(303, quickAddNextUrl(result.item));
+		const end = quickAddEnd(result, quickAddIntent(data));
+		if (end.kind === 'open') redirect(303, end.url);
+		return { saved: end.saved };
 	}
 };

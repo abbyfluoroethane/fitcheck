@@ -1,17 +1,20 @@
 <script lang="ts">
-	// The quick add screen. Work package C owns this file. This is a stub.
-	import HammerIcon from '@lucide/svelte/icons/hammer';
+	// The quick add screen. Work package C owns this file.
 	import { Page, PageHeader } from '#lib/components/shared/index.ts';
-	import * as Empty from '#lib/components/ui/empty/index.ts';
+	import type { PageProps } from './$types';
+	import QuickAddForm from '#lib/components/add/quick-add-form.svelte';
+
+	let { data, form }: PageProps = $props();
+	const failed = $derived(form && 'issues' in form ? form : null);
 </script>
 
 <Page width="narrow">
-	<PageHeader title="Add item" description="A photo, a category, a section and a name." />
-	<Empty.Root class="flex-1 border border-dashed">
-		<Empty.Header>
-			<Empty.Media variant="icon"><HammerIcon /></Empty.Media>
-			<Empty.Title>Not built yet</Empty.Title>
-			<Empty.Description>Work package C builds this screen.</Empty.Description>
-		</Empty.Header>
-	</Empty.Root>
+	<PageHeader title="Add item" />
+	<QuickAddForm
+		categorySections={data.categorySections}
+		colors={data.colors}
+		defaults={data.defaults}
+		issues={failed?.issues}
+		values={failed?.values}
+	/>
 </Page>
