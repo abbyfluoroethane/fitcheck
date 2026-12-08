@@ -38,7 +38,7 @@ export const item = sqliteTable(
 		index('item_status_idx').on(table.status),
 		check(
 			'item_category_check',
-			sql`${table.category} in ('tops', 'bottoms', 'dresses_skirts', 'outerwear', 'shoes', 'underwear_accessories')`
+			sql`${table.category} in ('tops', 'bottoms', 'dresses_skirts', 'outerwear', 'shoes', 'underwear', 'sleep_lounge', 'accessories')`
 		),
 		check('item_status_check', sql`${table.status} in ('love', 'ok', 'rarely', 'donate')`)
 	]

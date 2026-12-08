@@ -19,19 +19,18 @@
 	import * as NativeSelect from '../ui/native-select';
 	import { Spinner } from '../ui/spinner';
 	import { Textarea } from '../ui/textarea';
+	import ColorSwatches from '../shared/color-swatches.svelte';
 	import Combobox from './combobox.svelte';
 	import { addTag, tagHints } from './item-view';
 
 	let {
 		item,
 		categorySections,
-		colors,
 		tags: tagsInUse,
 		onDone
 	}: {
 		item: ItemDetail;
 		categorySections: CategorySections[];
-		colors: string[];
 		tags: TagCount[];
 		/** Runs after a good save or a cancel. */
 		onDone: (saved: boolean) => void;
@@ -135,32 +134,24 @@
 				<Field.Error errors={fieldErrors(issues.section)} />
 			</Field.Field>
 
-			<Field.Field data-invalid={issues.color ? true : undefined}>
-				<Field.Label for="item-color">Color</Field.Label>
-				<Combobox
-					id="item-color"
+			<Field.Field data-invalid={issues.color ? true : undefined} class="sm:col-span-2">
+				<Field.Label id="item-color-label">Color</Field.Label>
+				<ColorSwatches
 					name="color"
 					bind:value={color}
-					options={colors}
-					placeholder="Choose a color"
-					searchPlaceholder="Search or type a new color"
+					labelledby="item-color-label"
 					invalid={Boolean(issues.color)}
-					clearable
 				/>
 				<Field.Error errors={fieldErrors(issues.color)} />
 			</Field.Field>
 
-			<Field.Field data-invalid={issues.colorSecondary ? true : undefined}>
-				<Field.Label for="item-color-secondary">Second color</Field.Label>
-				<Combobox
-					id="item-color-secondary"
+			<Field.Field data-invalid={issues.colorSecondary ? true : undefined} class="sm:col-span-2">
+				<Field.Label id="item-color-secondary-label">Second color</Field.Label>
+				<ColorSwatches
 					name="colorSecondary"
 					bind:value={colorSecondary}
-					options={colors}
-					placeholder="None"
-					searchPlaceholder="Search or type a new color"
+					labelledby="item-color-secondary-label"
 					invalid={Boolean(issues.colorSecondary)}
-					clearable
 				/>
 				<Field.Error errors={fieldErrors(issues.colorSecondary)} />
 			</Field.Field>

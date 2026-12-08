@@ -2,6 +2,7 @@
 // /closet?category=&section=&color=&tag=&status=&photo=none&q=&archived=1
 // These plain functions map the URL to a state and back. Client and server.
 
+import { colorLabel } from '../shared/colors';
 import {
 	CATEGORIES,
 	CATEGORY_LABELS,
@@ -99,7 +100,11 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 	if (state.section)
 		out.push({ key: 'section', label: state.section, without: { ...state, section: null } });
 	if (state.color)
-		out.push({ key: 'color', label: `Color: ${state.color}`, without: { ...state, color: null } });
+		out.push({
+			key: 'color',
+			label: `Color: ${colorLabel(state.color)}`,
+			without: { ...state, color: null }
+		});
 	if (state.tag)
 		out.push({ key: 'tag', label: `Tag: ${state.tag}`, without: { ...state, tag: null } });
 	if (state.status)

@@ -104,7 +104,6 @@
 						<ItemEditForm
 							{item}
 							categorySections={data.categorySections}
-							colors={data.colors}
 							tags={data.tags}
 							onDone={doneEditing}
 						/>

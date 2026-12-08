@@ -1,6 +1,7 @@
 // Parser for the markdown that Outline exports. One file is one category. A `## ` heading starts a
 // section. A table under it lists the items. The parser is pure: it reads text and gives rows.
 
+import { colorFromText } from '../../shared/colors';
 import { DEFAULT_STATUS, type Status } from '../../shared/types';
 
 export interface ParsedRow {
@@ -188,16 +189,25 @@ export function parseWardrobeMarkdown(text: string): ParseResult {
 			status = DEFAULT_STATUS;
 		}
 
-		const { color, colorSecondary } = splitColor(values.color ?? '');
+		// Colors must be palette keys. A color that names none is kept in the notes.
+		const split = splitColor(values.color ?? '');
+		const color = colorFromText(split.color);
+		const colorSecondary = colorFromText(split.colorSecondary);
+		const lost: string[] = [];
+		if (split.color && !color) lost.push(`Color was: ${split.color}`);
+		if (split.colorSecondary && !colorSecondary)
+			lost.push(`Second color was: ${split.colorSecondary}`);
+		for (const text of lost)
+			warnings.push({ line: lineNo, message: `${text}. Not in the palette: kept in the notes` });
 		rows.push({
 			line: lineNo,
 			section: section as string,
 			name,
-			color,
+			color: color ?? '',
 			colorSecondary,
 			fit: values.fit || null,
 			status,
-			notes: values.notes ?? ''
+			notes: [values.notes ?? '', ...lost].filter(Boolean).join('\n')
 		});
 	}
 

@@ -81,7 +81,7 @@ export interface ItemService {
 	unarchive(id: string): Promise<ItemDetail>;
 
 	/**
-	 * Lists all six categories in the CATEGORIES order, each with its sections and counts.
+	 * Lists all eight categories in the CATEGORIES order, each with its sections and counts.
 	 * Every default section shows, also with a count of 0. Archived items do not count.
 	 */
 	listSections(): Promise<CategorySections[]>;

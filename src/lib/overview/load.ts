@@ -32,7 +32,7 @@ export interface AttentionGroup {
 export interface OverviewData {
 	/** Count of items that are not archived. */
 	total: number;
-	/** All six categories, also those with 0 items. */
+	/** All eight categories, also those with 0 items. */
 	categories: OverviewCategory[];
 	/** The groups that have items. Empty when nothing needs attention. */
 	attention: AttentionGroup[];

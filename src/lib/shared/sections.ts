@@ -17,16 +17,9 @@ export const DEFAULT_SECTIONS: Record<Category, readonly string[]> = {
 	dresses_skirts: ['Skirts', 'Dresses'],
 	outerwear: ['Coats', 'Jackets', 'Blazers and vests'],
 	shoes: ['Sneakers', 'Boots', 'Heels', 'Flats and Mary Janes', 'Sandals and slippers'],
-	underwear_accessories: [
-		'Bras',
-		'Underwear',
-		'Shapewear and slips',
-		'Socks',
-		'Tights and hosiery',
-		'Sleepwear and loungewear',
-		'Bags',
-		'Belts, hats and scarves'
-	]
+	underwear: ['Bras', 'Underwear', 'Shapewear and slips', 'Socks', 'Tights and hosiery'],
+	sleep_lounge: ['Pajamas', 'Loungewear', 'Robes'],
+	accessories: ['Bags', 'Belts', 'Hats', 'Scarves and gloves', 'Jewelry', 'Sunglasses']
 };
 
 /** True when `section` is a default section of `category`. The match ignores case. */

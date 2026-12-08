@@ -5,6 +5,7 @@
 // and outputs (see src/lib/server/mcp/schemas.ts).
 
 import { z } from 'zod';
+import { COLORS } from './colors';
 
 export const CATEGORIES = [
 	'tops',
@@ -12,7 +13,9 @@ export const CATEGORIES = [
 	'dresses_skirts',
 	'outerwear',
 	'shoes',
-	'underwear_accessories'
+	'underwear',
+	'sleep_lounge',
+	'accessories'
 ] as const;
 export type Category = (typeof CATEGORIES)[number];
 
@@ -22,7 +25,9 @@ export const CATEGORY_LABELS: Record<Category, string> = {
 	dresses_skirts: 'Dresses and skirts',
 	outerwear: 'Outerwear',
 	shoes: 'Shoes',
-	underwear_accessories: 'Underwear and accessories'
+	underwear: 'Underwear',
+	sleep_lounge: 'Sleep and lounge',
+	accessories: 'Accessories'
 };
 
 export const STATUSES = ['love', 'ok', 'rarely', 'donate'] as const;
@@ -63,8 +68,9 @@ export interface Item {
 	section: string;
 	name: string;
 	brand: string | null;
-	/** Main color, free text. Empty string when not set yet. */
+	/** Main color: a key of COLORS (src/lib/shared/colors.ts). Empty string when not set yet. */
 	color: string;
+	/** A key of COLORS, or null. */
 	colorSecondary: string | null;
 	size: string | null;
 	fit: string | null;
@@ -130,6 +136,17 @@ const isoDate = z
 	.refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), 'Not a real date');
 
 export const categorySchema = z.enum(CATEGORIES);
+
+const COLOR_MESSAGE = `Choose one of: ${COLORS.join(', ')}`;
+/** A palette color. Case is ignored. */
+export const colorSchema = trimmed.toLowerCase().pipe(z.enum(COLORS, { error: COLOR_MESSAGE }));
+/** A palette color, or '' for not set. */
+const mainColor = z.union([z.literal(''), colorSchema], { error: COLOR_MESSAGE });
+/** A palette color, or null. '' becomes null. Absent stays absent. */
+const secondColor = z
+	.union([z.literal(''), z.null(), colorSchema], { error: COLOR_MESSAGE })
+	.optional()
+	.transform((value) => (value === undefined ? undefined : value === '' ? null : value));
 export const statusSchema = z.enum(STATUSES);
 
 /** A tag name: trimmed, lowercase, 1 to 40 characters. */
@@ -141,8 +158,8 @@ export const itemCreateSchema = z.object({
 	section: trimmed.min(1).max(80),
 	name: trimmed.min(1).max(200),
 	brand: optionalText(120),
-	color: trimmed.max(60).default(''),
-	colorSecondary: optionalText(60),
+	color: mainColor.default(''),
+	colorSecondary: secondColor,
 	size: optionalText(40),
 	fit: optionalText(200),
 	status: statusSchema.default(DEFAULT_STATUS),
@@ -168,8 +185,8 @@ export const itemUpdateSchema = z.object({
 	section: trimmed.min(1).max(80).optional(),
 	name: trimmed.min(1).max(200).optional(),
 	brand: optionalText(120),
-	color: trimmed.max(60).optional(),
-	colorSecondary: optionalText(60),
+	color: mainColor.optional(),
+	colorSecondary: secondColor,
 	size: optionalText(40),
 	fit: optionalText(200),
 	status: statusSchema.optional(),
@@ -191,7 +208,7 @@ export const MAX_SEARCH_LIMIT = 500;
  *
  * - text: matches a part of name, brand, section, color, colorSecondary, fit, notes or a tag name.
  * - section: exact match, ignore case.
- * - color: matches a part of color or colorSecondary.
+ * - color: a palette color. Matches color or colorSecondary.
  * - tag: exact tag name.
  * - includeArchived: when false (the default), archived items do not show.
  */

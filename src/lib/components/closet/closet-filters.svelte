@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The filter controls of the closet. On a wide screen they sit in one row. In the drawer on a
 	// phone they stack, each with a label.
+	import { colorLabel } from '../../shared/colors';
 	import { STATUSES, STATUS_LABELS, type SectionCount, type TagCount } from '../../shared/types';
 	import type { ClosetState } from '../../closet/filters';
 	import { cn } from '../../utils';
@@ -94,7 +95,7 @@
 		<NativeSelect id={id('color')} class="w-full" value={closet.color ?? ''} onchange={setColor}>
 			<NativeSelectOption value="">All colors</NativeSelectOption>
 			{#each colorNames as name (name)}
-				<NativeSelectOption value={name}>{name}</NativeSelectOption>
+				<NativeSelectOption value={name}>{colorLabel(name)}</NativeSelectOption>
 			{/each}
 		</NativeSelect>
 	</Field.Field>

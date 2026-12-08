@@ -12,7 +12,6 @@
 	<PageHeader title="Add item" />
 	<QuickAddForm
 		categorySections={data.categorySections}
-		colors={data.colors}
 		defaults={data.defaults}
 		issues={failed?.issues}
 		values={failed?.values}

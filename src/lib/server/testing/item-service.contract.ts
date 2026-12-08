@@ -42,7 +42,7 @@ export function describeItemServiceContract(name: string, makeService: () => Ite
 				section: 'T-shirts',
 				name: 'Band tee',
 				brand: null,
-				color: 'Black',
+				color: 'black',
 				colorSecondary: 'white',
 				size: null,
 				fit: null,

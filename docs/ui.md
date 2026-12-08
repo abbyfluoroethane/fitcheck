@@ -80,7 +80,7 @@ File names of components are kebab-case, like the shadcn-svelte files.
 
 `(app)/+layout.svelte` puts `AppShell` around a screen: `Sidebar.Provider`, the sidebar, `Sidebar.Inset` with the header, then the screen.
 
-- Sidebar entries: Add item (primary), Overview, Closet with the six categories and their counts, Settings. The footer has the theme menu and the owner with a menu (settings, sign out).
+- Sidebar entries: Add item (primary), Overview, Closet with the eight categories and their counts, Settings. The footer has the theme menu and the owner with a menu (settings, sign out).
 - On a wide screen the sidebar collapses to icons: the trigger, the rail, or Ctrl+B / Cmd+B. The `sidebar_state` cookie keeps the state, and `(app)/+layout.server.ts` reads it for the first paint.
 - Under 768 px the sidebar is a Sheet that the `Sidebar.Trigger` opens. It closes after a navigation. There is no bottom tab bar. The header also shows an Add button on a phone.
 - The counts come from `ItemService.listSections()` in `(app)/+layout.server.ts`. The load depends on `app:counts`. A form action reloads it. After a change with no form action, call `invalidate('app:counts')`.
