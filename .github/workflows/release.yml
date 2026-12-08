@@ -60,6 +60,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+      # QEMU lets the amd64 runner build the arm64 image.
+      - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - name: Build the image for the smoke test
         uses: docker/build-push-action@v7
@@ -109,7 +111,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
