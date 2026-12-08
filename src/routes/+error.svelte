@@ -1,14 +1,30 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	// An error outside the app shell: an address that does not exist, or an error of the layout.
 	import { page } from '$app/state';
+	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import { CenteredPage } from '#lib/components/shared/index.ts';
+	import { Button } from '#lib/components/ui/button/index.ts';
+	import * as Card from '#lib/components/ui/card/index.ts';
+	import * as Empty from '#lib/components/ui/empty/index.ts';
 </script>
 
-<svelte:head>
-	<title>{page.status} - fitcheck</title>
-</svelte:head>
+<svelte:head><title>{page.status} - fitcheck</title></svelte:head>
 
-<main class="fk-enter-children grid gap-3 px-4 py-8 md:px-8">
-	<h1 class="fk-title">{page.status}</h1>
-	<p class="fk-muted">{page.error?.message ?? 'Something went wrong.'}</p>
-	<p><a href={resolve('/')} class="underline">Back to the grid</a></p>
-</main>
+<CenteredPage>
+	<Card.Root>
+		<Card.Content>
+			<Empty.Root class="p-2 md:p-4">
+				<Empty.Header>
+					<Empty.Media variant="icon"><TriangleAlertIcon /></Empty.Media>
+					<Empty.Title>{page.status === 404 ? 'Not found' : 'Something went wrong'}</Empty.Title>
+					<Empty.Description>
+						{page.error?.message ?? 'Try again.'}
+					</Empty.Description>
+				</Empty.Header>
+				<Empty.Content>
+					<Button href="/">Back to the overview</Button>
+				</Empty.Content>
+			</Empty.Root>
+		</Card.Content>
+	</Card.Root>
+</CenteredPage>

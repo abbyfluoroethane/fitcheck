@@ -1,19 +1,25 @@
 <script lang="ts">
-	// The app shell. Work package D owns this file.
+	// The root layout: the styles, the color mode and the toasts. The app shell with the sidebar
+	// is in (app)/+layout.svelte. The screens outside (app) have no sidebar.
 	import '../app.css';
+	import { page } from '$app/state';
+	import { ModeWatcher } from 'mode-watcher';
 	import favicon from '#lib/assets/favicon.svg';
-	import AppHeader from '#lib/components/shell/AppHeader.svelte';
+	import { Toaster } from '#lib/components/ui/sonner/index.ts';
 	import type { LayoutProps } from './$types';
 
-	let { data, children }: LayoutProps = $props();
+	let { children }: LayoutProps = $props();
+
+	const title = $derived(page.data.title);
 </script>
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<title>fitcheck</title>
+	<title>{title ? `${title} - fitcheck` : 'fitcheck'}</title>
 </svelte:head>
 
-<div class="min-h-dvh bg-background text-foreground">
-	<AppHeader user={data.user} setupComplete={data.setupComplete} />
-	{@render children()}
-</div>
+<!-- The background colors of the light and the dark theme, for the browser bar. -->
+<ModeWatcher themeColors={{ light: '#ffffff', dark: '#0a0a0a' }} />
+<Toaster position="top-center" />
+
+{@render children()}

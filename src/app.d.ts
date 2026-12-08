@@ -1,4 +1,5 @@
 import type { SessionUser } from '#lib/server/auth.ts';
+import type { Crumb } from '#lib/shell/nav.ts';
 
 declare global {
 	namespace App {
@@ -11,7 +12,12 @@ declare global {
 			/** True on a /setup page that the visitor may not open yet: it shows where the link is. */
 			setupLocked: boolean;
 		}
-		// interface PageData {}
+		interface PageData {
+			/** The name of the screen, for the browser tab. See PageMeta in src/lib/shell/nav.ts. */
+			title?: string;
+			/** The breadcrumb of the screen, for the header of the app shell. */
+			crumbs?: Crumb[];
+		}
 		// interface PageState {}
 		// interface Platform {}
 	}

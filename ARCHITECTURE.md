@@ -7,7 +7,7 @@ fitcheck is a wardrobe catalog for one user. It has a web UI to add and edit clo
 | Part       | Choice                                                                            |
 | ---------- | --------------------------------------------------------------------------------- |
 | App        | SvelteKit 3, Svelte 5 with runes, TypeScript, `adapter-node`, Node 22             |
-| UI         | shadcn-svelte components, fluorokit theme (catppuccin), Tailwind 4                |
+| UI         | shadcn-svelte (style vega, base color neutral), Tailwind 4, `mode-watcher`        |
 | Database   | SQLite with `better-sqlite3`, `drizzle-orm`, migrations from `drizzle-kit`        |
 | Photos     | Files on disk, copies made with `sharp`                                           |
 | Web login  | Pocket ID (OIDC) with `openid-client`, session cookie signed with `jose`          |
@@ -20,18 +20,26 @@ fitcheck is a wardrobe catalog for one user. It has a web UI to add and edit clo
 ```text
 drizzle/                      migrations (generated, do not edit)
 docs/mcp-auth.md              MCP auth design and setup
+docs/ui.md                    UI decisions and rules
+docs/registry/                scripts that run the shadcn-svelte CLI on a local registry
 docs/work-packages/           one file per work package
 scripts/import-markdown.ts    one-time import
 src/
-  app.css                     Tailwind and fluorokit imports
+  app.css                     Tailwind and the shadcn-svelte theme
   app.html                    HTML shell
   hooks.server.ts             migrations and setup at start, setup gate, session gate
   lib/
     shared/types.ts           Item, Photo, filters, zod schemas   (client and server)
     shared/sections.ts        default sections                    (client and server)
+    shared/status.ts          how each status looks               (client and server)
+    shell/nav.ts              PageMeta, addresses, sidebar data   (client and server)
+    closet/                   closet URL state and load logic
+    item-form/                form parsing and form actions of quick add and the item screen
     setup/                    wizard steps, origin check, form result (client and server)
-    components/setup/         setup wizard screens
-    components/ui/            shadcn-svelte components (vendored, do not edit)
+    utils.ts, hooks/          shadcn-svelte helpers (CLI output)
+    components/ui/            shadcn-svelte components (CLI output, do not edit)
+    components/shell/         the app shell: sidebar, header
+    components/shared/        fitcheck components that every screen shares
     components/<area>/        components of one work package
     server/
       env.ts                  the one reader of process.env, overlay of stored settings
@@ -52,12 +60,17 @@ src/
       mcp/server.ts           MCP server and HTTP handler
       testing/                test database, fakes, contract tests
   routes/
-    +layout.svelte, +page.*   shell and grid
-    add/                      quick add
-    items/[id]/               item screen
+    +layout.svelte            styles, color mode, toasts
+    +error.svelte             errors outside the app shell
+    (app)/+layout.*           the app shell, with the sidebar counts
+    (app)/+page.*             overview
+    (app)/closet/             closet: grid, filters, search
+    (app)/add/                quick add
+    (app)/items/[id]/         item screen
+    (app)/settings/           settings
     photos/[id]/[variant]/    photo files
     auth/login|callback|logout
-    setup/                    setup wizard, then the settings page
+    setup/                    setup wizard, with no sidebar
     mcp/                      MCP endpoint
     .well-known/oauth-protected-resource/   metadata for MCP clients
     healthz/                  liveness check
@@ -109,6 +122,11 @@ These files are the contracts between the work packages. Read them before you wr
 | `src/lib/server/mcp-auth.ts`                      | `authenticateMcpRequest`, `mcpAuthErrorResponse`, `protectedResourceMetadata`                                           |
 | `src/lib/server/mcp/schemas.ts`                   | MCP tool names and input shapes                                                                                         |
 | `src/lib/server/testing/item-service.contract.ts` | Behavior of `ItemService`, as tests                                                                                     |
+| `src/lib/shell/nav.ts`                            | `PageMeta`, `Crumb`, `itemUrl`, `addUrl`, the path constants                                                            |
+| `src/lib/closet/filters.ts`                       | `ClosetState`, `parseClosetState`, `closetUrl`                                                                          |
+| `src/lib/shared/status.ts`                        | Badge variant and short label of each status                                                                            |
+| `src/lib/components/shared/`                      | The shared components. `docs/ui.md` lists their props                                                                   |
+| `src/lib/components/shell/`                       | The app shell                                                                                                           |
 
 A builder does not change a contract in silence. If a change is necessary, make it and describe it first in the report.
 
@@ -117,34 +135,37 @@ A builder does not change a contract in silence. If a change is necessary, make 
 ### Imports
 
 - From `src/routes`, import with the `#lib` alias and the real file extension: `import { getServices } from '#lib/server/services.ts'`.
-- For a UI component, import its index file: `import { Button } from '#lib/components/ui/button/index.ts'`.
+- For a UI component, import its index file: `import { Button } from '#lib/components/ui/button/index.ts'`. For a component with parts, import the namespace: `import * as Card from '#lib/components/ui/card/index.ts'`.
 - Inside `src/lib`, use relative imports with no extension: `import { getEnv } from './env'`.
-- SvelteKit 3 has no `$lib` alias. `#lib` comes from `imports` in `package.json`.
+- SvelteKit 3 has no `$lib` alias. `#lib` comes from `imports` in `package.json`. The shadcn-svelte CLI writes `#lib` imports too (see `components.json`), with the `.js` extension of its sources.
 - Hook types come from `@sveltejs/kit/hooks`.
 
 ### Svelte
 
 - Svelte 5 runes only: `$props`, `$state`, `$derived`, `$effect`. No `export let`, no stores, no `$:`.
 - Use `onclick`, not `on:click`. Use snippets, not slots.
-- One component per file. Put the components of a work package in its own directory under `src/lib/components/`.
-- Do not edit `src/lib/components/ui/`. Do not run the shadcn-svelte CLI. The component set is fixed: alert, alert-dialog, badge, button, card, checkbox, dialog, input, label, native-select, select, separator, skeleton, textarea. If you need one more component, write it in your own directory.
-- Icons come from `@lucide/svelte`.
+- One component per file, with a kebab-case name. Put the components of a work package in its own directory under `src/lib/components/`.
+- Do not edit `src/lib/components/ui/` or `src/lib/hooks/`. Do not run the shadcn-svelte CLI. `docs/ui.md` lists the installed components. If you need one more, say so in your report.
+- Icons come from `@lucide/svelte`, one import per icon: `import PlusIcon from '@lucide/svelte/icons/plus'`.
 
 ### Look
 
-- fluorokit gives the Metro look: zero radius, light type, one left edge. Read `node_modules/fluorokit/README.md`.
-- Use the fluorokit classes for type (`fk-title`, `fk-heading`, `fk-label`, `fk-muted`), tiles (`fk-tile-grid`, `fk-tile`) and page enter (`fk-enter`, `fk-enter-children`).
-- Use the `Pivot` component from `fluorokit/svelte/Pivot.svelte`. Write pivot items in lowercase.
-- Use the theme colors through Tailwind (`bg-background`, `text-muted-foreground`, `bg-primary`). Do not write hex colors.
-- The root element has `class="dark"` (catppuccin mocha).
+`docs/ui.md` has the full rules. In short:
+
+- The look is shadcn-svelte with its defaults: style vega, base color neutral, font Inter. Build a screen from the components in `src/lib/components/ui/` and the shared components in `src/lib/components/shared/`.
+- Use the theme colors through Tailwind (`bg-background`, `text-muted-foreground`, `bg-primary`). Do not write a color value in a component.
+- `mode-watcher` sets light, dark or system. Check every screen in light and in dark.
+- Navigation is the shadcn sidebar on every screen size. On a phone it is a sheet.
+- Every screen in the app shell returns a `PageMeta` (title and breadcrumb) from its `load`.
 - Design for a phone first. The width of a phone is the base layout.
 
 ### Reads and writes in the web UI
 
 - Reads: `load` in `+page.server.ts`. Filters are URL query parameters.
-- Writes: form actions in `+page.server.ts`, with `use:enhance`. A form must work with no JavaScript.
+- Writes: form actions in `+page.server.ts`, with `use:enhance`. The app needs JavaScript, because the sidebar and many controls do.
 - `+server.ts` routes are only for things that are not pages: photo files, auth redirects, `/mcp`, metadata, `/healthz`.
-- The grid URL is `/?category=<category>&section=<text>&color=<text>&tag=<name>&status=<status>&archived=1`. Each parameter is optional.
+- The closet URL is `/closet?category=<category>&section=<text>&color=<text>&tag=<name>&status=<status>&q=<text>&archived=1`. Each parameter is optional. With no category, the closet shows all categories.
+- Links are plain `href` values from the URL helpers (`closetUrl`, `itemUrl`, `addUrl`). The app has no base path.
 - The photo URL is `photoUrl(photoId, variant)`: `/photos/<photoId>/<original|thumb|mcp>`.
 
 ### Errors

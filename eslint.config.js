@@ -10,8 +10,8 @@ const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
 
 export default defineConfig(
 	includeIgnoreFile(gitignorePath),
-	// shadcn-svelte components are vendored code. Do not lint or edit them.
-	{ ignores: ['src/lib/components/ui/**', 'drizzle/**'] },
+	// The shadcn-svelte CLI wrote these files. Do not lint or edit them.
+	{ ignores: ['src/lib/components/ui/**', 'src/lib/hooks/**', 'docs/registry/**', 'drizzle/**'] },
 	js.configs.recommended,
 	ts.configs.recommendedTypeChecked,
 	svelte.configs.recommended,
@@ -39,8 +39,10 @@ export default defineConfig(
 		}
 	},
 	{
-		// Override or add rule settings here, such as:
-		// 'svelte/button-has-type': 'error'
-		rules: {}
+		rules: {
+			// fitcheck runs at the root of its origin, with no base path. Links use plain
+			// addresses from the URL helpers (src/lib/shell/nav.ts, src/lib/closet/filters.ts).
+			'svelte/no-navigation-without-resolve': 'off'
+		}
 	}
 );

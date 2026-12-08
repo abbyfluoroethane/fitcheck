@@ -9,4 +9,5 @@ bun.lockb
 /static/
 /drizzle/
 /src/lib/components/ui/
+/src/lib/hooks/
 /data/
