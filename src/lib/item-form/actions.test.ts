@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NotFoundError } from '../server/errors';
+import { NotFoundError, ValidationError } from '../server/errors';
 import { TINY_JPEG, createFakeServices } from '../server/testing/fakes';
 import {
 	addPhoto,
@@ -17,18 +17,18 @@ const form = (fields: Record<string, string | File>) => {
 };
 const jpeg = () => new File([new Uint8Array(TINY_JPEG)], 'a.jpg', { type: 'image/jpeg' });
 
-describe('item actions', () => {
-	async function setup() {
-		const services = createFakeServices();
-		const item = await services.items.create({ category: 'tops', section: 'Jeans', name: 'A' });
-		const other = await services.items.create({ category: 'tops', section: 'Jeans', name: 'B' });
-		const first = await services.photos.save(item.id, TINY_JPEG);
-		const second = await services.photos.save(item.id, TINY_JPEG);
-		const foreign = await services.photos.save(other.id, TINY_JPEG);
-		return { services, item, first, second, foreign };
-	}
+async function setup() {
+	const services = createFakeServices();
+	const item = await services.items.create({ category: 'tops', section: 'Jeans', name: 'A' });
+	const other = await services.items.create({ category: 'tops', section: 'Jeans', name: 'B' });
+	const first = await services.photos.save(item.id, TINY_JPEG);
+	const second = await services.photos.save(item.id, TINY_JPEG);
+	const foreign = await services.photos.save(other.id, TINY_JPEG);
+	return { services, item, other, first, second, foreign };
+}
 
-	it('save changes fields and turns empty fields into null', async () => {
+describe('saveItem', () => {
+	it('changes fields and turns empty fields into null', async () => {
 		const { services, item } = await setup();
 		await services.items.update(item.id, { brand: 'Old' });
 		const result = await saveItem(
@@ -41,27 +41,47 @@ describe('item actions', () => {
 		expect(after).toMatchObject({ name: 'New', brand: null, tags: ['a', 'b'] });
 	});
 
-	it('save returns issues for a bad value', async () => {
+	it('changes only the status when the form sends only the status', async () => {
 		const { services, item } = await setup();
-		const result = await saveItem(services, item.id, form({ name: '' }));
+		await services.items.update(item.id, { brand: 'Keep', notes: 'Keep too' });
+		const result = await saveItem(services, item.id, form({ status: 'love' }));
+		expect(result.ok).toBe(true);
+		expect(await services.items.get(item.id)).toMatchObject({
+			status: 'love',
+			brand: 'Keep',
+			notes: 'Keep too',
+			name: 'A'
+		});
+	});
+
+	it('returns issues and the typed values for a bad value, and changes nothing', async () => {
+		const { services, item } = await setup();
+		const result = await saveItem(services, item.id, form({ name: '', brand: 'Typed' }));
 		expect(result.ok).toBe(false);
-		expect((await services.items.get(item.id))?.name).toBe('A');
+		if (!result.ok) {
+			expect(result.issues.some((issue) => issue.path === 'name')).toBe(true);
+			expect(result.values).toMatchObject({ name: '', brand: 'Typed' });
+		}
+		expect(await services.items.get(item.id)).toMatchObject({ name: 'A', brand: null });
 	});
 
-	it('archive and unarchive work', async () => {
+	it('refuses an unknown status', async () => {
 		const { services, item } = await setup();
-		await archiveItem(services, item.id);
-		expect((await services.items.get(item.id))?.archivedAt).not.toBeNull();
-		await unarchiveItem(services, item.id);
-		expect((await services.items.get(item.id))?.archivedAt).toBeNull();
+		const result = await saveItem(services, item.id, form({ status: 'maybe' }));
+		expect(result.ok).toBe(false);
+		expect((await services.items.get(item.id))?.status).toBe('ok');
 	});
 
-	it('throws NotFoundError for an item that does not exist', async () => {
+	it('throws NotFoundError for an unknown item', async () => {
 		const { services } = await setup();
-		await expect(archiveItem(services, 'nope')).rejects.toBeInstanceOf(NotFoundError);
+		await expect(saveItem(services, 'nope', form({ name: 'X' }))).rejects.toBeInstanceOf(
+			NotFoundError
+		);
 	});
+});
 
-	it('addPhoto saves a photo and can make it primary', async () => {
+describe('addPhoto', () => {
+	it('saves a photo and can make it primary', async () => {
 		const { services, item, first } = await setup();
 		const result = await addPhoto(services, item.id, form({ photo: jpeg(), makePrimary: 'on' }));
 		expect(result.ok).toBe(true);
@@ -70,26 +90,81 @@ describe('item actions', () => {
 		expect(photos.find((photo) => photo.isPrimary)?.id).not.toBe(first.id);
 	});
 
-	it('addPhoto refuses a missing file', async () => {
+	it('keeps the primary photo without makePrimary', async () => {
+		const { services, item, first } = await setup();
+		expect((await addPhoto(services, item.id, form({ photo: jpeg() }))).ok).toBe(true);
+		expect((await services.photos.list(item.id))[0].id).toBe(first.id);
+	});
+
+	it('refuses a missing file', async () => {
 		const { services, item } = await setup();
 		const result = await addPhoto(services, item.id, form({}));
 		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.issues[0].path).toBe('photo');
 	});
 
-	it('setPrimary works for an own photo and refuses a photo of another item', async () => {
-		const { services, item, second, foreign } = await setup();
+	it('puts a refused file on the photo field', async () => {
+		const { services, item } = await setup();
+		services.photos.save = () =>
+			Promise.reject(new ValidationError([{ path: '', message: 'Not an image' }]));
+		const result = await addPhoto(services, item.id, form({ photo: jpeg() }));
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.issues).toEqual([{ path: 'photo', message: 'Not an image' }]);
+	});
+
+	it('throws NotFoundError for an unknown item', async () => {
+		const { services } = await setup();
+		await expect(addPhoto(services, 'nope', form({ photo: jpeg() }))).rejects.toBeInstanceOf(
+			NotFoundError
+		);
+	});
+});
+
+describe('setPrimaryPhoto', () => {
+	it('makes an own photo primary', async () => {
+		const { services, item, second } = await setup();
 		expect((await setPrimaryPhoto(services, item.id, form({ photoId: second.id }))).ok).toBe(true);
 		expect((await services.photos.list(item.id))[0].id).toBe(second.id);
+	});
+
+	it('refuses a photo of another item', async () => {
+		const { services, item, foreign } = await setup();
 		const refused = await setPrimaryPhoto(services, item.id, form({ photoId: foreign.id }));
 		expect(refused.ok).toBe(false);
+		if (!refused.ok) expect(refused.issues[0].path).toBe('photoId');
 		expect((await services.photos.list(foreign.itemId))[0].isPrimary).toBe(true);
 	});
 
-	it('removePhoto removes an own photo after confirm and refuses the rest', async () => {
-		const { services, item, second, foreign } = await setup();
+	it('refuses a form with no photo id', async () => {
+		const { services, item } = await setup();
+		expect((await setPrimaryPhoto(services, item.id, form({}))).ok).toBe(false);
+	});
+
+	it('throws NotFoundError for an unknown item', async () => {
+		const { services, second } = await setup();
+		await expect(
+			setPrimaryPhoto(services, 'nope', form({ photoId: second.id }))
+		).rejects.toBeInstanceOf(NotFoundError);
+	});
+});
+
+describe('removePhoto', () => {
+	it('removes an own photo after confirm', async () => {
+		const { services, item, second } = await setup();
+		const done = await removePhoto(services, item.id, form({ photoId: second.id, confirmed: '1' }));
+		expect(done.ok).toBe(true);
+		expect(services.photoIds()).not.toContain(second.id);
+	});
+
+	it('refuses a remove with no confirm', async () => {
+		const { services, item, second } = await setup();
 		const unconfirmed = await removePhoto(services, item.id, form({ photoId: second.id }));
 		expect(unconfirmed.ok).toBe(false);
 		expect(await services.photos.list(item.id)).toHaveLength(2);
+	});
+
+	it('refuses a photo of another item, even with confirm', async () => {
+		const { services, item, foreign } = await setup();
 		const refused = await removePhoto(
 			services,
 			item.id,
@@ -97,8 +172,28 @@ describe('item actions', () => {
 		);
 		expect(refused.ok).toBe(false);
 		expect(services.photoIds()).toContain(foreign.id);
-		const done = await removePhoto(services, item.id, form({ photoId: second.id, confirmed: '1' }));
-		expect(done.ok).toBe(true);
-		expect(services.photoIds()).not.toContain(second.id);
+	});
+
+	it('throws NotFoundError for an unknown item', async () => {
+		const { services, second } = await setup();
+		await expect(
+			removePhoto(services, 'nope', form({ photoId: second.id, confirmed: '1' }))
+		).rejects.toBeInstanceOf(NotFoundError);
+	});
+});
+
+describe('archiveItem and unarchiveItem', () => {
+	it('archive and unarchive work', async () => {
+		const { services, item } = await setup();
+		expect((await archiveItem(services, item.id)).ok).toBe(true);
+		expect((await services.items.get(item.id))?.archivedAt).not.toBeNull();
+		expect((await unarchiveItem(services, item.id)).ok).toBe(true);
+		expect((await services.items.get(item.id))?.archivedAt).toBeNull();
+	});
+
+	it('throw NotFoundError for an unknown item', async () => {
+		const { services } = await setup();
+		await expect(archiveItem(services, 'nope')).rejects.toBeInstanceOf(NotFoundError);
+		await expect(unarchiveItem(services, 'nope')).rejects.toBeInstanceOf(NotFoundError);
 	});
 });

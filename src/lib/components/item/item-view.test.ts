@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import type { Item, Photo } from '../../shared/types';
+import { addTag, formatDate, itemFacts, newOption, shownPhoto, tagHints } from './item-view';
+
+const item: Item = {
+	id: '01',
+	category: 'tops',
+	section: 'T-shirts',
+	name: 'White tee',
+	brand: null,
+	color: 'white',
+	colorSecondary: null,
+	size: 'M',
+	fit: null,
+	status: 'ok',
+	notes: '',
+	acquiredOn: '2024-03-04',
+	archivedAt: null,
+	createdAt: '2024-03-04T00:00:00Z',
+	updatedAt: '2024-03-04T00:00:00Z',
+	tags: [],
+	primaryPhotoId: null
+};
+
+const photo = (id: string, isPrimary = false): Photo => ({
+	id,
+	itemId: '01',
+	isPrimary,
+	createdAt: '2024-03-04T00:00:00Z'
+});
+
+describe('formatDate', () => {
+	it('formats a date and keeps text that is not a date', () => {
+		expect(formatDate('2024-03-04')).toBe('Mar 4, 2024');
+		expect(formatDate('soon')).toBe('soon');
+	});
+});
+
+describe('itemFacts', () => {
+	it('lists the facts with labels and empty values for unset fields', () => {
+		const facts = itemFacts(item);
+		expect(facts[0]).toEqual({ label: 'Category', value: 'Tops' });
+		expect(facts.find((fact) => fact.label === 'Brand')?.value).toBe('');
+		expect(facts.find((fact) => fact.label === 'Acquired on')?.value).toBe('Mar 4, 2024');
+	});
+});
+
+describe('shownPhoto', () => {
+	it('gives the chosen photo, else the first one, else null', () => {
+		const photos = [photo('a', true), photo('b')];
+		expect(shownPhoto(photos, 'b')?.id).toBe('b');
+		expect(shownPhoto(photos, 'gone')?.id).toBe('a');
+		expect(shownPhoto(photos, null)?.id).toBe('a');
+		expect(shownPhoto([], 'a')).toBeNull();
+	});
+});
+
+describe('tagHints and addTag', () => {
+	const inUse = [
+		{ name: 'goth', count: 2 },
+		{ name: 'summer', count: 5 },
+		{ name: 'work', count: 2 }
+	];
+
+	it('gives unused tags, most used first', () => {
+		expect(tagHints(inUse, 'Goth')).toEqual(['summer', 'work']);
+		expect(tagHints(inUse, '', 1)).toEqual(['summer']);
+	});
+
+	it('adds a tag once', () => {
+		expect(addTag('', 'goth')).toBe('goth');
+		expect(addTag('goth, ', 'summer')).toBe('goth, summer');
+		expect(addTag('Goth', 'goth')).toBe('Goth');
+	});
+});
+
+describe('newOption', () => {
+	it('gives the typed text only when it is new', () => {
+		expect(newOption(['Jeans'], ' Corsets ')).toBe('Corsets');
+		expect(newOption(['Jeans'], 'jeans')).toBeNull();
+		expect(newOption(['Jeans'], '  ')).toBeNull();
+	});
+});
