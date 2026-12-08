@@ -19,7 +19,6 @@ export const load: PageServerLoad = async ({ url }) => {
 	return {
 		...meta,
 		categorySections: await items.listSections(),
-		colors: await items.listColors(),
 		defaults: quickAddDefaults(url.searchParams)
 	};
 };

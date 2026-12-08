@@ -2,6 +2,7 @@
 // Work package C implements the handlers in tools.ts. The names and inputs here are frozen.
 
 import { z } from 'zod';
+import { COLORS } from '../../shared/colors';
 import { CATEGORIES, MAX_SEARCH_LIMIT, STATUSES } from '../../shared/types';
 import { CONTACT_SHEET_MAX_ITEMS } from '../photos';
 
@@ -19,6 +20,7 @@ export type ToolName = (typeof TOOL_NAMES)[number];
 const category = z.enum(CATEGORIES).describe('Category of the item');
 const status = z.enum(STATUSES).describe('How much Abby likes or wears the item');
 const id = z.string().min(1).describe('Item id (ULID)');
+const color = z.enum(COLORS);
 
 /** Filters that search_items and contact_sheet share. */
 export const filterShape = {
@@ -28,7 +30,7 @@ export const filterShape = {
 		.describe('Words to find in name, brand, section, color, fit, notes or tags'),
 	category: category.optional(),
 	section: z.string().optional().describe('Section name, for example "Leggings"'),
-	color: z.string().optional().describe('Matches the main or the secondary color'),
+	color: color.optional().describe('Matches the main or the secondary color'),
 	tag: z.string().optional().describe('Exact tag name'),
 	status: status.optional(),
 	include_archived: z.boolean().default(false).describe('Also show archived items')
@@ -57,8 +59,11 @@ const itemFields = {
 	section: z.string().describe('Section name. Use list_sections to see the sections in use'),
 	name: z.string(),
 	brand: z.string().nullable().optional(),
-	color: z.string().optional().describe('Main color'),
-	color_secondary: z.string().nullable().optional(),
+	color: z
+		.union([color, z.literal('')])
+		.optional()
+		.describe('Main color, from the palette. Use multicolor for prints. Empty string clears it'),
+	color_secondary: color.nullable().optional().describe('Second color, from the palette, or null'),
 	size: z.string().nullable().optional(),
 	fit: z.string().nullable().optional().describe('How the item fits, free text'),
 	status: status.optional(),

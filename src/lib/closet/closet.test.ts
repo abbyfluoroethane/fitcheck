@@ -109,7 +109,7 @@ describe('active filters', () => {
 		const filters = activeFilters(state);
 		expect(filters.map((f) => f.label)).toEqual([
 			'T-shirts',
-			'Color: red',
+			'Color: Red',
 			'Tag: warm',
 			'Rarely worn',
 			'No photo',

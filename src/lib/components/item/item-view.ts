@@ -1,6 +1,7 @@
 // Plain logic of the item screen: the read view, the photo pick, the tag hints and the combobox.
 // Client and server. No Svelte here, so the tests run in Node.
 
+import { colorLabel } from '../../shared/colors';
 import { parseTags } from '../../item-form/form';
 import { CATEGORY_LABELS, type Item, type Photo, type TagCount } from '../../shared/types';
 
@@ -28,8 +29,8 @@ export function itemFacts(item: Item): Fact[] {
 		{ label: 'Category', value: CATEGORY_LABELS[item.category] },
 		{ label: 'Section', value: item.section },
 		{ label: 'Brand', value: item.brand ?? '' },
-		{ label: 'Color', value: item.color },
-		{ label: 'Second color', value: item.colorSecondary ?? '' },
+		{ label: 'Color', value: colorLabel(item.color) },
+		{ label: 'Second color', value: colorLabel(item.colorSecondary ?? '') },
 		{ label: 'Size', value: item.size ?? '' },
 		{ label: 'Fit', value: item.fit ?? '' },
 		{ label: 'Acquired on', value: item.acquiredOn ? formatDate(item.acquiredOn) : '' }

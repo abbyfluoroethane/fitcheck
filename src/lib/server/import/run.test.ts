@@ -22,7 +22,7 @@ describe('importRows', () => {
 		const printed = all.find((i) => i.name === 'Printed leggings');
 		expect(printed).toMatchObject({
 			section: 'Leggings',
-			color: 'Blue',
+			color: 'blue',
 			colorSecondary: 'white',
 			status: 'rarely',
 			fit: 'Loose at the knee'

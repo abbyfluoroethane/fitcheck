@@ -1,10 +1,12 @@
 <script lang="ts">
-	// The quick add form. One hand, one item after another. "Save and add next" keeps the category
-	// and the section, clears the rest, shows a toast and puts the focus on the photo.
+	// The quick add form. One hand, one item after another. The photo sits beside the name and the
+	// color, then the category and the section. "Save and add next" keeps the category and the
+	// section, clears the rest, shows a toast and puts the focus on the photo.
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import ColorSwatches from '#lib/components/shared/color-swatches.svelte';
 	import { CategoryIcon } from '#lib/components/shared/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Field from '#lib/components/ui/field/index.ts';
@@ -24,12 +26,11 @@
 
 	interface Props {
 		categorySections: CategorySections[];
-		colors: string[];
 		defaults: { category: string; section: string };
 		issues?: Record<string, string>;
 		values?: Record<string, string>;
 	}
-	let { categorySections, colors, defaults, issues = {}, values = {} }: Props = $props();
+	let { categorySections, defaults, issues = {}, values = {} }: Props = $props();
 
 	/* svelte-ignore state_referenced_locally */
 	const startCategory = values.category ?? defaults.category;
@@ -98,11 +99,43 @@
 		<Field.Error>{issues._form}</Field.Error>
 	{/if}
 
-	<Field.Field data-invalid={issues.photo ? true : undefined}>
-		<Field.Label>Photo</Field.Label>
-		<PhotoPicker bind:previewUrl bind:input={fileInput} disabled={saving !== null} />
-		{#if issues.photo}<Field.Error>{issues.photo}</Field.Error>{/if}
-	</Field.Field>
+	<div class="flex items-start gap-4">
+		<Field.Field data-invalid={issues.photo ? true : undefined} class="w-auto shrink-0">
+			<Field.Label class="sr-only">Photo</Field.Label>
+			<PhotoPicker bind:previewUrl bind:input={fileInput} disabled={saving !== null} />
+			{#if issues.photo}<Field.Error>{issues.photo}</Field.Error>{/if}
+		</Field.Field>
+
+		<div class="flex min-w-0 flex-1 flex-col gap-5">
+			<Field.Field data-invalid={issues.name ? true : undefined}>
+				<Field.Label for="name">Name</Field.Label>
+				<Input
+					id="name"
+					name="name"
+					bind:value={name}
+					maxlength={200}
+					autocomplete="off"
+					autocapitalize="sentences"
+					enterkeyhint="done"
+					class="h-11 text-base"
+					aria-invalid={issues.name ? true : undefined}
+				/>
+				{#if issues.name}<Field.Error>{issues.name}</Field.Error>{/if}
+			</Field.Field>
+
+			<Field.Field data-invalid={issues.color ? true : undefined}>
+				<Field.Label id="color-label">Color</Field.Label>
+				<ColorSwatches
+					name="color"
+					bind:value={color}
+					labelledby="color-label"
+					invalid={Boolean(issues.color)}
+					disabled={saving !== null}
+				/>
+				{#if issues.color}<Field.Error>{issues.color}</Field.Error>{/if}
+			</Field.Field>
+		</div>
+	</div>
 
 	<Field.Field data-invalid={issues.category ? true : undefined}>
 		<Field.Label id="category-label">Category</Field.Label>
@@ -111,7 +144,7 @@
 			variant="outline"
 			spacing={2}
 			aria-labelledby="category-label"
-			class="grid w-full grid-cols-3 items-stretch"
+			class="grid w-full grid-cols-4 items-stretch"
 			value={category}
 			onValueChange={chooseCategory}
 		>
@@ -166,39 +199,6 @@
 			{/if}
 		{/if}
 		{#if issues.section}<Field.Error>{issues.section}</Field.Error>{/if}
-	</Field.Field>
-
-	<Field.Field data-invalid={issues.name ? true : undefined}>
-		<Field.Label for="name">Name</Field.Label>
-		<Input
-			id="name"
-			name="name"
-			bind:value={name}
-			maxlength={200}
-			autocomplete="off"
-			autocapitalize="sentences"
-			enterkeyhint="done"
-			class="h-11 text-base"
-			aria-invalid={issues.name ? true : undefined}
-		/>
-		{#if issues.name}<Field.Error>{issues.name}</Field.Error>{/if}
-	</Field.Field>
-
-	<Field.Field data-invalid={issues.color ? true : undefined}>
-		<Field.Label for="color">Color</Field.Label>
-		<Input
-			id="color"
-			name="color"
-			bind:value={color}
-			list="color-hints"
-			autocomplete="off"
-			class="h-11 text-base"
-			aria-invalid={issues.color ? true : undefined}
-		/>
-		<datalist id="color-hints">
-			{#each colors as hint (hint)}<option value={hint}></option>{/each}
-		</datalist>
-		{#if issues.color}<Field.Error>{issues.color}</Field.Error>{/if}
 	</Field.Field>
 
 	<div class="flex flex-col gap-3">

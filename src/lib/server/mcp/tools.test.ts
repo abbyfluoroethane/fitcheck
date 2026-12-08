@@ -251,7 +251,7 @@ describe('create_item, update_item, archive_item', () => {
 				category: 'shoes',
 				section: 'Sneakers',
 				name: 'White sneakers',
-				color_secondary: 'grey',
+				color_secondary: 'gray',
 				acquired_on: '2025-03-01',
 				tags: ['Daily']
 			})
@@ -260,7 +260,7 @@ describe('create_item, update_item, archive_item', () => {
 		expect(got).toMatchObject({
 			category: 'shoes',
 			name: 'White sneakers',
-			color_secondary: 'grey',
+			color_secondary: 'gray',
 			acquired_on: '2025-03-01',
 			tags: ['daily']
 		});
@@ -319,7 +319,7 @@ describe('create_item, update_item, archive_item', () => {
 });
 
 describe('list_sections', () => {
-	it('lists six categories with counts, the statuses and the tags', async () => {
+	it('lists eight categories with counts, the statuses and the tags', async () => {
 		await make({ name: 'Tee 1', tags: ['basic'] });
 		await make({ name: 'Tee 2', tags: ['basic'] });
 		await make({ category: 'shoes', section: 'Boots', name: 'Boots' });
@@ -332,7 +332,7 @@ describe('list_sections', () => {
 			count: number;
 			sections: { section: string; count: number; is_default: boolean }[];
 		}[];
-		expect(categories).toHaveLength(6);
+		expect(categories).toHaveLength(8);
 		expect(categories.find((c) => c.category === 'tops')?.count).toBe(2);
 		expect(categories.find((c) => c.category === 'shoes')?.count).toBe(1);
 		expect(categories.find((c) => c.category === 'bottoms')?.count).toBe(0);

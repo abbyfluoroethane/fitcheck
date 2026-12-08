@@ -22,11 +22,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 	const { items } = getServices();
 	const item = await items.get(params.id);
 	if (!item) error(404, 'No item with this id');
-	const [categorySections, tags, colors] = await Promise.all([
-		items.listSections(),
-		items.listTags(),
-		items.listColors()
-	]);
+	const [categorySections, tags] = await Promise.all([items.listSections(), items.listTags()]);
 	const meta: PageMeta = {
 		title: item.name,
 		crumbs: [
@@ -40,7 +36,6 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		item,
 		categorySections,
 		tags,
-		colors,
 		photoError: url.searchParams.get('photoError') === '1'
 	};
 };

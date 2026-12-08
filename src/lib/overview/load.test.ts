@@ -20,7 +20,7 @@ async function make(
 }
 
 describe('loadOverview', () => {
-	it('shows all six categories with counts, also empty ones', async () => {
+	it('shows all eight categories with counts, also empty ones', async () => {
 		const services = createFakeServices();
 		await make(services, 'Tee');
 		await make(services, 'Boots', { category: 'shoes', section: 'Boots' });

@@ -43,8 +43,8 @@ describe('item service on SQLite', () => {
 	it('keeps the section text when update has a new category and no section', async () => {
 		const { items } = setup();
 		const made = await items.create({ category: 'tops', section: 'Bodysuits', name: 'Suit' });
-		const changed = await items.update(made.id, { category: 'underwear_accessories' });
-		expect(changed.category).toBe('underwear_accessories');
+		const changed = await items.update(made.id, { category: 'underwear' });
+		expect(changed.category).toBe('underwear');
 		expect(changed.section).toBe('Bodysuits');
 		const again = await items.update(made.id, { section: 'socks' });
 		expect(again.section).toBe('Socks');
@@ -141,7 +141,7 @@ describe('item service on SQLite', () => {
 				category: i % 2 ? 'tops' : 'bottoms',
 				section: i % 3 ? 'T-shirts' : 'Jeans',
 				name: `Piece ${i}`,
-				color: i % 4 ? 'blue' : 'Red',
+				color: i % 4 ? 'blue' : 'red',
 				tags: i % 5 ? ['x'] : []
 			});
 		}

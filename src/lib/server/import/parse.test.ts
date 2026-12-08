@@ -16,14 +16,14 @@ describe('parseWardrobeMarkdown: Outline export', () => {
 		]);
 		expect(rows[0]).toMatchObject({
 			line: 5,
-			color: 'Black',
+			color: 'black',
 			colorSecondary: null,
 			fit: 'Snug, high waist',
 			status: 'love',
 			notes: 'Winter only'
 		});
 		expect(rows[1]).toMatchObject({
-			color: 'Blue',
+			color: 'blue',
 			colorSecondary: 'white',
 			status: 'rarely',
 			notes: ''
@@ -49,7 +49,7 @@ describe('parseWardrobeMarkdown: columns', () => {
 		const { rows } = parseWardrobeMarkdown(
 			table('| NOTES | status | item | Color |', '| warm | donate | Tee | Red |')
 		);
-		expect(rows[0]).toMatchObject({ name: 'Tee', color: 'Red', status: 'donate', notes: 'warm' });
+		expect(rows[0]).toMatchObject({ name: 'Tee', color: 'red', status: 'donate', notes: 'warm' });
 	});
 
 	it('accepts a missing optional column', () => {
@@ -80,7 +80,21 @@ describe('parseWardrobeMarkdown: columns', () => {
 
 	it('fills missing cells in a short row', () => {
 		const { rows } = parseWardrobeMarkdown(table('| Item | Color | Notes |', '| Tee | Red |'));
-		expect(rows[0]).toMatchObject({ color: 'Red', notes: '' });
+		expect(rows[0]).toMatchObject({ color: 'red', notes: '' });
+	});
+
+	it('keeps a color that is not in the palette in the notes, with a warning', () => {
+		const { rows, warnings } = parseWardrobeMarkdown(
+			table('| Item | Color | Notes |', '| Tee | Seafoam / grey | soft |')
+		);
+		expect(rows[0]).toMatchObject({
+			color: '',
+			colorSecondary: 'gray',
+			notes: 'soft\nColor was: Seafoam'
+		});
+		expect(warnings).toEqual([
+			{ line: 5, message: 'Color was: Seafoam. Not in the palette: kept in the notes' }
+		]);
 	});
 });
 

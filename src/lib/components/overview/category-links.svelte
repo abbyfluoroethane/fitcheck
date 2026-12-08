@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The six categories with their counts. Each one links to the closet of that category.
+	// The eight categories with their counts. Each one links to the closet of that category.
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import type { OverviewCategory } from '../../overview/load';
 	import { itemCount } from '../../closet/filters';
@@ -9,7 +9,7 @@
 	let { categories }: { categories: OverviewCategory[] } = $props();
 </script>
 
-<div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+<div class="grid grid-cols-2 gap-2 lg:grid-cols-4">
 	{#each categories as category (category.category)}
 		<Item.Root variant="outline" size="sm" class="flex-nowrap">
 			{#snippet child({ props })}

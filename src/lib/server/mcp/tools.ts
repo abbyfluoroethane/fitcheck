@@ -218,7 +218,7 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'List sections',
 			description:
-				'List the six categories with their sections and item counts, the status values, and the tags in use with their counts. ' +
+				'List the eight categories with their sections and item counts, the status values, and the tags in use with their counts. ' +
 				'Use it to learn the words that the filters of search_items accept. Archived items do not count.',
 			inputSchema: listSectionsShape,
 			annotations: { readOnlyHint: true }
