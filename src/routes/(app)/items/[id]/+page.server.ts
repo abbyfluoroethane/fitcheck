@@ -27,7 +27,6 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		items.listTags(),
 		items.listColors()
 	]);
-	const confirm = url.searchParams.get('confirmRemove');
 	const meta: PageMeta = {
 		title: item.name,
 		crumbs: [
@@ -42,8 +41,7 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		categorySections,
 		tags,
 		colors,
-		photoError: url.searchParams.get('photoError') === '1',
-		confirmRemove: item.photos.some((photo) => photo.id === confirm) ? confirm : null
+		photoError: url.searchParams.get('photoError') === '1'
 	};
 };
 
