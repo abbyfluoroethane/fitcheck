@@ -4,9 +4,10 @@
 
 import { ValidationError } from '../server/errors';
 import type { Services } from '../server/services';
+import { itemUrl } from '../shell/nav';
 import type { ItemDetail } from '../shared/types';
 import { actionFailure, fileBuffer, uploadedFile, type ActionFailure } from './actions';
-import { isCategory, itemCreateFromForm } from './form';
+import { formText, isCategory, itemCreateFromForm, type FormIssue } from './form';
 
 export type QuickAddResult = { ok: true; item: ItemDetail; photoFailed: boolean } | ActionFailure;
 
@@ -33,18 +34,47 @@ export async function quickAdd(services: Services, data: FormData): Promise<Quic
 	}
 }
 
-/** Where quick add goes after a good save: an empty form with the same category and section. */
-export function quickAddNextUrl(item: ItemDetail): string {
-	const params = new URLSearchParams({
-		category: item.category,
-		section: item.section,
-		saved: item.id
-	});
-	return `/add?${params}`;
+/** The submit button that the user pressed. "next" is the default. */
+export type QuickAddIntent = 'next' | 'open';
+
+export function quickAddIntent(data: FormData): QuickAddIntent {
+	return formText(data, 'intent') === 'open' ? 'open' : 'next';
+}
+
+/**
+ * What the route does after a good save. "next" stays on the screen and shows a toast.
+ * "open" goes to the item screen. A refused photo always goes to the item screen.
+ */
+export type QuickAddEnd =
+	{ kind: 'next'; saved: { id: string; name: string } } | { kind: 'open'; url: string };
+
+export function quickAddEnd(
+	result: Extract<QuickAddResult, { ok: true }>,
+	intent: QuickAddIntent
+): QuickAddEnd {
+	const { item, photoFailed } = result;
+	if (photoFailed) return { kind: 'open', url: `${itemUrl(item.id)}?photoError=1` };
+	if (intent === 'open') return { kind: 'open', url: itemUrl(item.id) };
+	return { kind: 'next', saved: { id: item.id, name: item.name } };
 }
 
 /** The first choices of the quick add form, from the query parameters. */
 export function quickAddDefaults(url: URLSearchParams): { category: string; section: string } {
 	const category = url.get('category') ?? '';
 	return { category: isCategory(category) ? category : '', section: url.get('section') ?? '' };
+}
+
+const EMPTY_FIELD_MESSAGES: Record<string, string> = {
+	category: 'Choose a category.',
+	section: 'Choose a section, or pick Other and type a new one.',
+	name: 'Enter a name for this item.'
+};
+
+/** Replaces the schema text of an empty required field with a short sentence that says what to do. */
+export function quickAddIssues(issues: readonly FormIssue[]): FormIssue[] {
+	return issues.map((issue) => {
+		const message = EMPTY_FIELD_MESSAGES[issue.path];
+		const isEmpty = /^(too small|invalid)/i.test(issue.message);
+		return message && isEmpty ? { ...issue, message } : issue;
+	});
 }
