@@ -31,15 +31,15 @@ An install that sets the full login config in env vars (`OIDC_ISSUER`, `OIDC_CLI
 
 All settings except `ORIGIN` are optional. The wizard stores the values in the `setting` table of the database. An env var wins over a stored value, and the wizard shows it as read-only.
 
-| Name                                                     | Value                                                                              |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `ORIGIN`                                                 | Required. The public URL, with `https`, no trailing slash                          |
-| `SETUP_TOKEN`                                            | Optional. A setup token of your choice                                             |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`    | Optional. From the Pocket ID web client                                            |
-| `OIDC_ALLOWED_SUBS`                                      | Optional. Pocket ID user ids. Empty lets nobody in, unless `OIDC_ALLOW_ANY_USER=1` |
-| `SESSION_SECRET`                                         | Optional. 32 characters or more. Make one with `openssl rand -base64 32`           |
-| `MCP_API_TOKEN`                                          | Optional. A static token for clients that have no OAuth                            |
-| `MCP_RESOURCE`, `MCP_OAUTH_AUDIENCE`, `MCP_OAUTH_SCOPES` | Optional. See [mcp-auth.md](mcp-auth.md)                                           |
+| Name                                                  | Value                                                                              |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `ORIGIN`                                              | Required. The public URL, with `https`, no trailing slash                          |
+| `SETUP_TOKEN`                                         | Optional. A setup token of your choice                                             |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional. From the Pocket ID web client                                            |
+| `OIDC_ALLOWED_SUBS`                                   | Optional. Pocket ID user ids. Empty lets nobody in, unless `OIDC_ALLOW_ANY_USER=1` |
+| `SESSION_SECRET`                                      | Optional. 32 characters or more. Make one with `openssl rand -base64 32`           |
+| `MCP_API_TOKEN`                                       | Optional. A static token for clients that have no OAuth                            |
+| `MCP_RESOURCE`                                        | Optional. See [mcp-auth.md](mcp-auth.md)                                           |
 
 Do not set `DEV_AUTH_BYPASS`. The server refuses to start when it is `1` in production. The image already sets `DATABASE_PATH`, `PHOTOS_DIR`, `MIGRATIONS_DIR`, `PORT` and `BODY_SIZE_LIMIT` (30 MB).
 
@@ -50,7 +50,7 @@ The database holds the stored secrets as plain text. Protect `data/` and the bac
 - Serve the app over HTTPS. Claude and the login need it.
 - `ORIGIN` must equal the public URL exactly. If it differs, form posts and the sign-in fail. The wizard warns you on its public URL step.
 - Set the upload limit of the proxy to 30 MB or more. For nginx: `client_max_body_size 30m;`.
-- Pocket ID and fitcheck must be reachable from the internet, because Claude connects from the Anthropic network.
+- fitcheck must be reachable from the internet, because Claude connects from the Anthropic network. Pocket ID needs to be reachable only from your browser.
 
 ## 5. Pocket ID
 
@@ -58,7 +58,7 @@ The wizard shows what to make in Pocket ID, with copy buttons.
 
 Web login: make an OIDC client in Pocket ID. Set the callback URL to `${ORIGIN}/auth/callback`. Keep it a confidential client. Paste the client ID and secret in the wizard, or put them in `.env`.
 
-MCP: see [mcp-auth.md](mcp-auth.md). It uses a separate client.
+MCP: nothing to make in Pocket ID. fitcheck is its own OAuth server for Claude. See [mcp-auth.md](mcp-auth.md).
 
 ## 6. Backup
 

@@ -17,7 +17,10 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			// The cross-site form check runs in src/hooks.server.ts instead (src/lib/server/csrf.ts),
+			// because the OAuth token endpoint must accept form posts from Claude's servers.
+			csrf: { trustedOrigins: ['*'] }
 		})
 	],
 	test: {

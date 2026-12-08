@@ -17,7 +17,6 @@
 				<h3 class="font-medium">You need</h3>
 				<ul class="flex list-disc flex-col gap-1 pl-5 text-muted-foreground">
 					<li>A Pocket ID server and an admin account on it.</li>
-					<li>Pocket ID 2.13.0 or later, if you want to connect Claude.</li>
 					<li>The public https address of fitcheck.</li>
 				</ul>
 			</div>

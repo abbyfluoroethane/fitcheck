@@ -25,35 +25,17 @@
 		<p class="text-sm">You can skip this step and come back later from Settings.</p>
 		<CopyField label="MCP URL" value={mcpUrl} />
 		<Field.Set>
-			<Field.Legend>In Pocket ID</Field.Legend>
-			<Field.Description>Needs Pocket ID 2.13.0 or later.</Field.Description>
-			<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm">
-				<li>
-					<div class="flex flex-col gap-3">
-						<span>Make a second OIDC client, for Claude. Make it a public client.</span>
-						<CopyField
-							label="Claude callback URL"
-							value="https://claude.ai/api/mcp/auth_callback"
-						/>
-					</div>
-				</li>
-				<li>Open APIs and make an API. Set its resource URI to the MCP URL.</li>
-				<li>In the API, give the Claude client access on behalf of people.</li>
-			</ol>
-		</Field.Set>
-		<Field.Separator />
-		<Field.Set>
 			<Field.Legend>In Claude</Field.Legend>
 			<ol class="flex list-decimal flex-col gap-3 pl-5 text-sm">
 				<li>Open Customize, then Connectors, then Add custom connector. Paste the MCP URL.</li>
+				<li>Leave the OAuth client fields empty. Claude registers itself with fitcheck.</li>
 				<li>
-					Choose Use your own OAuth client. Paste the client ID of the Claude client. Leave the
-					client secret empty.
+					Connect. fitcheck asks you to approve Claude. Sign in with Pocket ID first if it asks.
 				</li>
-				<li>Connect, and sign in at Pocket ID.</li>
 			</ol>
 			<Field.Description>
-				More help in the <a href={GUIDE}>MCP auth guide</a>.
+				Nothing to set up in Pocket ID. Settings lists each connected client, and you can disconnect
+				it there. More help in the <a href={GUIDE}>MCP auth guide</a>.
 			</Field.Description>
 		</Field.Set>
 		<Field.Separator />

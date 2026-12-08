@@ -337,12 +337,16 @@ export async function logout(event: RequestEvent): Promise<void> {
 }
 
 /**
- * True when a path needs no session. The MCP endpoint has its own auth (mcp-auth.ts).
- * hooks.server.ts uses this list. Frozen: ask the architect before you add a public path.
+ * True when a path needs no session. The MCP endpoint has its own auth (mcp-auth.ts). The OAuth
+ * registration and token endpoints are called by the MCP client, not the browser (oauth.ts).
+ * /oauth/authorize is not here: the owner must be signed in to approve a client.
+ * hooks.server.ts uses this list.
  */
 export function isPublicPath(pathname: string): boolean {
 	return (
 		pathname === '/mcp' ||
+		pathname === '/oauth/register' ||
+		pathname === '/oauth/token' ||
 		pathname === '/healthz' ||
 		pathname.startsWith('/auth/') ||
 		pathname.startsWith('/.well-known/') ||

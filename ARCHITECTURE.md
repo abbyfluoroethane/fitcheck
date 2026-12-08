@@ -55,6 +55,8 @@ src/
       services.ts             getServices(): { items, photos }
       auth.ts                 web login and session
       mcp-auth.ts             bearer check for /mcp
+      oauth.ts                OAuth server for MCP clients (DCR, code + PKCE, refresh)
+      csrf.ts                 cross-site form check (SvelteKit's own is off)
       mcp/schemas.ts          MCP tool names and inputs
       mcp/tools.ts            MCP tool handlers
       mcp/server.ts           MCP server and HTTP handler
@@ -120,6 +122,7 @@ These files are the contracts between the work packages. Read them before you wr
 | `src/lib/server/env.ts`                           | `getBaseEnv`, `getEnv`, `readBaseEnv`, `readEnv`, `SETTING_KEYS`, `Env.sources`                                         |
 | `src/lib/server/settings.ts`                      | `SettingsStore`, `getSettings`                                                                                          |
 | `src/lib/server/mcp-auth.ts`                      | `authenticateMcpRequest`, `mcpAuthErrorResponse`, `protectedResourceMetadata`                                           |
+| `src/lib/server/oauth.ts`                         | `registerClient`, `issueCode`, `exchangeCode`, `refresh`, `findGrant`, `listConnections`, `revokeConnection`            |
 | `src/lib/server/mcp/schemas.ts`                   | MCP tool names and input shapes                                                                                         |
 | `src/lib/server/testing/item-service.contract.ts` | Behavior of `ItemService`, as tests                                                                                     |
 | `src/lib/shell/nav.ts`                            | `PageMeta`, `Crumb`, `itemUrl`, `addUrl`, the path constants                                                            |
@@ -180,7 +183,8 @@ A builder does not change a contract in silence. If a change is necessary, make 
 
 - Before setup is complete, `hooks.server.ts` sends every path to `/setup`, except the open paths in `setupGate` (`setup.ts`). The wizard needs the setup token from the server log, its proof cookie, or an owner session.
 - After setup, `hooks.server.ts` requires a session for every path, except the paths in `isPublicPath`.
-- `/mcp` does its own auth (`mcp-auth.ts`). See `docs/mcp-auth.md`.
+- `/mcp` does its own auth (`mcp-auth.ts`): an access token from fitcheck's own OAuth server (`oauth.ts`), or the static token. `/oauth/register` and `/oauth/token` are public. `/oauth/authorize` needs the owner's session. See `docs/mcp-auth.md`.
+- SvelteKit's cross-site form check is off (`vite.config.ts`). `hooks.server.ts` runs the same check (`csrf.ts`), except on `/oauth/token`, which takes form posts from Claude's servers.
 - `DEV_AUTH_BYPASS=1` skips both. The server refuses it when `NODE_ENV=production`.
 
 ### Tests
@@ -218,8 +222,6 @@ Docs, comments and commit messages use plain, short, common words and the active
 | `SESSION_SECRET`                                      | made at first start     | Signs the session cookie                                        |
 | `MCP_API_TOKEN`                                       | none                    | Static bearer token for `/mcp`                                  |
 | `MCP_RESOURCE`                                        | `${ORIGIN}/mcp`         | Resource URL of `/mcp`                                          |
-| `MCP_OAUTH_AUDIENCE`                                  | `MCP_RESOURCE`          | `aud` values that `/mcp` accepts                                |
-| `MCP_OAUTH_SCOPES`                                    | `openid`                | Scopes that `/mcp` asks the client to request                   |
 | `BODY_SIZE_LIMIT`                                     | 512 KB                  | `adapter-node` limit. Set `30M` in production for photo uploads |
 
 ## Commands

@@ -17,6 +17,8 @@ export interface SetupFormResult {
 	newToken?: string;
 	/** True after the static MCP token was removed. */
 	removed?: boolean;
+	/** True after an MCP client was disconnected (settings screen). */
+	disconnected?: boolean;
 }
 
 /** use:enhance that keeps what the user typed after a result. */
