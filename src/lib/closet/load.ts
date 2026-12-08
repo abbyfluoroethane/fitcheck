@@ -4,6 +4,7 @@
 import type { Services } from '../server/services';
 import type { Category, CategorySections, Item, TagCount } from '../shared/types';
 import { groupBySection, parseClosetState, type ClosetState, type SectionGroup } from './filters';
+import { scanItems } from './scan';
 
 export const CLOSET_LIMIT = 500;
 
@@ -18,27 +19,41 @@ export interface ClosetData {
 	items: Item[];
 	/** The items in groups, one group per category and section. */
 	groups: SectionGroup[];
-	/** True when the result hit the limit. */
+	/** True when more items match than the list shows. */
 	truncated: boolean;
 }
 
 export async function loadCloset(services: Services, url: URL): Promise<ClosetData> {
 	const state = parseClosetState(url.searchParams);
-	const [categories, tags, colors, items] = await Promise.all([
+	const filters = {
+		text: state.q ?? undefined,
+		category: state.category ?? undefined,
+		section: state.section ?? undefined,
+		color: state.color ?? undefined,
+		tag: state.tag ?? undefined,
+		status: state.status ?? undefined,
+		includeArchived: state.archived
+	};
+	// Ask for one item more than the limit, to know when the list is cut.
+	const found = state.noPhoto
+		? scanItems(services.items, filters, (item) => item.primaryPhotoId === null, CLOSET_LIMIT + 1)
+		: services.items
+				.search({ ...filters, limit: CLOSET_LIMIT, offset: 0 })
+				.then(async (page) =>
+					page.length < CLOSET_LIMIT
+						? page
+						: [
+								...page,
+								...(await services.items.search({ ...filters, limit: 1, offset: CLOSET_LIMIT }))
+							]
+				);
+	const [categories, tags, colors, all] = await Promise.all([
 		services.items.listSections(),
 		services.items.listTags(),
 		services.items.listColors(),
-		services.items.search({
-			text: state.q ?? undefined,
-			category: state.category ?? undefined,
-			section: state.section ?? undefined,
-			color: state.color ?? undefined,
-			tag: state.tag ?? undefined,
-			status: state.status ?? undefined,
-			includeArchived: state.archived,
-			limit: CLOSET_LIMIT
-		})
+		found
 	]);
+	const items = all.slice(0, CLOSET_LIMIT);
 	const sections = categories.find((c) => c.category === state.category)?.sections ?? [];
 	const order: Partial<Record<Category, string[]>> = {};
 	for (const group of categories) order[group.category] = group.sections.map((s) => s.section);
@@ -50,6 +65,6 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		tags,
 		items,
 		groups: groupBySection(items, order),
-		truncated: items.length >= CLOSET_LIMIT
+		truncated: all.length > CLOSET_LIMIT
 	};
 }

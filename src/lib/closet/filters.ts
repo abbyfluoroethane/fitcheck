@@ -1,8 +1,16 @@
 // The closet state lives in the URL:
-// /closet?category=&section=&color=&tag=&status=&q=&archived=1
+// /closet?category=&section=&color=&tag=&status=&photo=none&q=&archived=1
 // These plain functions map the URL to a state and back. Client and server.
 
-import { CATEGORIES, STATUSES, type Category, type Item, type Status } from '../shared/types';
+import {
+	CATEGORIES,
+	CATEGORY_LABELS,
+	STATUSES,
+	STATUS_LABELS,
+	type Category,
+	type Item,
+	type Status
+} from '../shared/types';
 
 export interface ClosetState {
 	/** Null shows all categories. */
@@ -11,6 +19,8 @@ export interface ClosetState {
 	color: string | null;
 	tag: string | null;
 	status: Status | null;
+	/** True shows only items with no photo. The URL has photo=none. */
+	noPhoto: boolean;
 	/** Search text. Matches the fields that ItemService.search matches. */
 	q: string | null;
 	archived: boolean;
@@ -33,6 +43,7 @@ export function parseClosetState(params: URLSearchParams): ClosetState {
 		color: text(params, 'color', 60),
 		tag: text(params, 'tag', 40)?.toLowerCase() ?? null,
 		status: STATUSES.find((name) => name === status) ?? null,
+		noPhoto: params.get('photo') === 'none',
 		q: text(params, 'q', 200),
 		archived: params.get('archived') === '1'
 	};
@@ -46,6 +57,7 @@ export function closetUrl(state: Partial<ClosetState> = {}): string {
 	if (state.color) params.set('color', state.color);
 	if (state.tag) params.set('tag', state.tag);
 	if (state.status) params.set('status', state.status);
+	if (state.noPhoto) params.set('photo', 'none');
 	if (state.q) params.set('q', state.q);
 	if (state.archived) params.set('archived', '1');
 	const query = params.toString();
@@ -60,6 +72,7 @@ export function clearFilters(state: ClosetState): ClosetState {
 		color: null,
 		tag: null,
 		status: null,
+		noPhoto: false,
 		q: null,
 		archived: false
 	};
@@ -67,9 +80,47 @@ export function clearFilters(state: ClosetState): ClosetState {
 
 /** The count of filters that are set. The category and the search text are not filters. */
 export function activeFilterCount(state: ClosetState): number {
-	return [state.section, state.color, state.tag, state.status, state.archived].filter(Boolean)
-		.length;
+	return activeFilters(state).length;
 }
+
+/** True when a filter or the search text is set. */
+export const hasFilters = (state: ClosetState) => state.q !== null || activeFilterCount(state) > 0;
+
+export interface ActiveFilter {
+	key: 'section' | 'color' | 'tag' | 'status' | 'noPhoto' | 'archived';
+	label: string;
+	/** The state with this one filter removed. */
+	without: ClosetState;
+}
+
+/** The filters that are set, each with a label and the state without it. */
+export function activeFilters(state: ClosetState): ActiveFilter[] {
+	const out: ActiveFilter[] = [];
+	if (state.section)
+		out.push({ key: 'section', label: state.section, without: { ...state, section: null } });
+	if (state.color)
+		out.push({ key: 'color', label: `Color: ${state.color}`, without: { ...state, color: null } });
+	if (state.tag)
+		out.push({ key: 'tag', label: `Tag: ${state.tag}`, without: { ...state, tag: null } });
+	if (state.status)
+		out.push({
+			key: 'status',
+			label: STATUS_LABELS[state.status],
+			without: { ...state, status: null }
+		});
+	if (state.noPhoto)
+		out.push({ key: 'noPhoto', label: 'No photo', without: { ...state, noPhoto: false } });
+	if (state.archived)
+		out.push({ key: 'archived', label: 'With archived', without: { ...state, archived: false } });
+	return out;
+}
+
+/** The title of the closet screen. */
+export const closetTitle = (state: ClosetState) =>
+	state.category ? CATEGORY_LABELS[state.category] : 'Closet';
+
+/** "1 item", "12 items". */
+export const itemCount = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
 
 export interface SectionGroup {
 	category: Category;
@@ -104,4 +155,47 @@ export function groupBySection(
 			rank(a) - rank(b) ||
 			a.section.toLowerCase().localeCompare(b.section.toLowerCase())
 	);
+}
+
+export interface CategoryGroup {
+	category: Category;
+	/** Count of the items in all sections of the category. */
+	count: number;
+	sections: SectionGroup[];
+}
+
+/** Puts section groups in one group per category. Keeps the order of the input. */
+export function groupByCategory(groups: SectionGroup[]): CategoryGroup[] {
+	const out: CategoryGroup[] = [];
+	for (const group of groups) {
+		let last = out.at(-1);
+		if (last?.category !== group.category) {
+			last = { category: group.category, count: 0, sections: [] };
+			out.push(last);
+		}
+		last.count += group.items.length;
+		last.sections.push(group);
+	}
+	return out;
+}
+
+/** How the closet shows its items. */
+export type ClosetView = 'categories' | 'sections' | 'flat';
+
+/**
+ * With a section filter or search text, one flat grid. Else groups by section, and with all
+ * categories also by category.
+ */
+export function closetView(state: ClosetState): ClosetView {
+	if (state.section || state.q) return 'flat';
+	return state.category ? 'sections' : 'categories';
+}
+
+/** Why the closet shows no items. Null when it shows items. */
+export type ClosetEmpty = 'catalog' | 'category' | 'no-match';
+
+export function closetEmpty(state: ClosetState, shown: number): ClosetEmpty | null {
+	if (shown > 0) return null;
+	if (hasFilters(state)) return 'no-match';
+	return state.category ? 'category' : 'catalog';
 }
