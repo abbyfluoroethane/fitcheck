@@ -107,3 +107,30 @@ export const setting = sqliteTable('setting', {
 });
 
 export type SettingRow = typeof setting.$inferSelect;
+
+/**
+ * One row per MCP client that the owner connected through OAuth (src/lib/server/oauth.ts).
+ * A refresh replaces the token hash, so the row lasts as long as the connection. Revoking the
+ * row ends the connection. The raw token is never stored.
+ */
+export const mcpGrant = sqliteTable(
+	'mcp_grant',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		/** The client_name that the client gave at registration. */
+		clientName: text('client_name').notNull(),
+		/** The redirect URI of the approval. It names where the client runs. */
+		redirectUri: text('redirect_uri').notNull(),
+		/** The Pocket ID user (`sub`) who approved the connection. */
+		subject: text('subject').notNull(),
+		/** SHA-256 of the current access token, hex. */
+		tokenHash: text('token_hash').notNull(),
+		expiresAt: text('expires_at').notNull(),
+		createdAt: text('created_at').notNull(),
+		lastUsedAt: text('last_used_at'),
+		revokedAt: text('revoked_at')
+	},
+	(table) => [uniqueIndex('mcp_grant_token_hash_idx').on(table.tokenHash)]
+);
+
+export type McpGrantRow = typeof mcpGrant.$inferSelect;

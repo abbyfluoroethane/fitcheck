@@ -36,6 +36,11 @@
 			ownerName: data.owner?.name ?? null
 		}}
 	/>
-	<ConnectorCard mcpUrl={data.mcpUrl} token={data.settings.MCP_API_TOKEN} {result} />
+	<ConnectorCard
+		mcpUrl={data.mcpUrl}
+		token={data.settings.MCP_API_TOKEN}
+		connections={data.connections}
+		{result}
+	/>
 	<AccountCard owner={data.owner} />
 </Page>

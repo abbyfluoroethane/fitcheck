@@ -1,5 +1,6 @@
 // Request gate. Architect-owned: work packages do not change this file.
 //
+// - handle first refuses cross-site form posts (csrf.ts). SvelteKit's own check is off.
 // - init: opens the database, applies the migrations and starts the setup (setup.ts).
 // - handle: before setup is complete, only the setup wizard and a few open paths work
 //   (setupGate). The wizard needs the setup token, its proof cookie or an owner session.
@@ -9,6 +10,7 @@
 import { redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { getSessionUser, isPublicPath } from '#lib/server/auth.ts';
+import { isCrossSiteForm } from '#lib/server/csrf.ts';
 import { getEnv } from '#lib/server/env.ts';
 import { getServices } from '#lib/server/services.ts';
 import { getSettings, SETUP_TOKEN_HASH } from '#lib/server/settings.ts';
@@ -68,6 +70,11 @@ async function locked(event: RequestEvent, resolve: Parameters<Handle>[0]['resol
 export const handle: Handle = async ({ event, resolve }) => {
 	const { pathname, search } = event.url;
 	const env = getEnv();
+	if (isCrossSiteForm(event.request, pathname, env.origin)) {
+		return new Response(`Cross-site ${event.request.method} form submissions are forbidden`, {
+			status: 403
+		});
+	}
 	const complete = isSetupComplete(getSettings());
 	event.locals.setupComplete = complete;
 	event.locals.setupLocked = false;

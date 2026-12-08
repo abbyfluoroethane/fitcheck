@@ -51,7 +51,7 @@ export interface Env extends BaseEnv {
 	/** Secret that signs the session cookie. Null when not set. */
 	sessionSecret: string | null;
 	oidc: {
-		/** Issuer URL of Pocket ID, no trailing slash. Null when not set. */
+		/** Issuer URL of Pocket ID (web login only), no trailing slash. Null when not set. */
 		issuer: string | null;
 		clientId: string | null;
 		clientSecret: string | null;
@@ -65,10 +65,6 @@ export interface Env extends BaseEnv {
 		apiToken: string | null;
 		/** The `resource` value of /mcp. Default: `${origin}/mcp`. */
 		resource: string;
-		/** `aud` values that /mcp accepts in an OAuth access token. Default: [resource]. */
-		audiences: string[];
-		/** Scopes that the 401 response asks the client to request. Default: ["openid"]. */
-		scopes: string[];
 	};
 	/** Where each setting came from. */
 	sources: Record<SettingKey, SettingSource>;
@@ -162,8 +158,6 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env, stored: StoredS
 	}
 	const issuer = text(merged, 'OIDC_ISSUER');
 	const resource = stripSlash(text(merged, 'MCP_RESOURCE') ?? `${base.origin}/mcp`);
-	const audiences = list(merged, 'MCP_OAUTH_AUDIENCE', /,/).map(stripSlash);
-	const scopes = list(merged, 'MCP_OAUTH_SCOPES', /[\s,]+/);
 	return {
 		...base,
 		sessionSecret,
@@ -176,9 +170,7 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env, stored: StoredS
 		},
 		mcp: {
 			apiToken: text(merged, 'MCP_API_TOKEN'),
-			resource,
-			audiences: audiences.length > 0 ? audiences : [resource],
-			scopes: scopes.length > 0 ? scopes : ['openid']
+			resource
 		},
 		sources
 	};

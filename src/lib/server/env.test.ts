@@ -18,21 +18,13 @@ describe('readEnv', () => {
 		expect(env.devAuthBypass).toBe(false);
 		expect(env.mcp).toEqual({
 			apiToken: null,
-			resource: 'http://localhost:5173/mcp',
-			audiences: ['http://localhost:5173/mcp'],
-			scopes: ['openid']
+			resource: 'http://localhost:5173/mcp'
 		});
 	});
 
 	it('reads lists', () => {
-		const env = readEnv({
-			OIDC_ALLOWED_SUBS: 'a, b',
-			MCP_OAUTH_AUDIENCE: 'https://x/mcp/, client-1',
-			MCP_OAUTH_SCOPES: 'openid profile'
-		});
+		const env = readEnv({ OIDC_ALLOWED_SUBS: 'a, b' });
 		expect(env.oidc.allowedSubs).toEqual(['a', 'b']);
-		expect(env.mcp.audiences).toEqual(['https://x/mcp', 'client-1']);
-		expect(env.mcp.scopes).toEqual(['openid', 'profile']);
 	});
 
 	it('refuses DEV_AUTH_BYPASS in production', () => {
