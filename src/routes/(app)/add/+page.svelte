@@ -12,6 +12,8 @@
 	<PageHeader title="Add item" />
 	<QuickAddForm
 		categorySections={data.categorySections}
+		fieldValues={data.fieldValues}
+		tags={data.tags}
 		defaults={data.defaults}
 		issues={failed?.issues}
 		values={failed?.values}

@@ -2,6 +2,7 @@
 // Client and server. No Svelte here, so the tests run in Node.
 
 import { colorLabel } from '../../shared/colors';
+import { quantityText } from '../../shared/units';
 import { parseTags } from '../../item-form/form';
 import { CATEGORY_LABELS, type Item, type Photo, type TagCount } from '../../shared/types';
 
@@ -33,6 +34,7 @@ export function itemFacts(item: Item): Fact[] {
 		{ label: 'Second color', value: colorLabel(item.colorSecondary ?? '') },
 		{ label: 'Size', value: item.size ?? '' },
 		{ label: 'Fit', value: item.fit ?? '' },
+		{ label: 'Quantity', value: quantityText(item.quantity, item.unit) ?? '1' },
 		{ label: 'Acquired on', value: item.acquiredOn ? formatDate(item.acquiredOn) : '' }
 	];
 }

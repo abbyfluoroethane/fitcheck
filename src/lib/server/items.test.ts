@@ -199,3 +199,61 @@ describe('item service on SQLite', () => {
 		}
 	});
 });
+
+describe('quantity, unit and field hints', () => {
+	it('picks the unit from the section when none is given, and keeps a given one', async () => {
+		const { items } = setup();
+		const socks = await items.create({
+			category: 'underwear',
+			section: 'Socks',
+			name: 'Crew socks',
+			quantity: 6
+		});
+		expect(socks).toMatchObject({ quantity: 6, unit: 'pair' });
+		const tee = await items.create({ category: 'tops', section: 'T-shirts', name: 'Tee' });
+		expect(tee).toMatchObject({ quantity: 1, unit: 'each' });
+		const pack = await items.create({
+			category: 'underwear',
+			section: 'Socks',
+			name: 'Ankle socks',
+			unit: 'pack'
+		});
+		expect(pack.unit).toBe('pack');
+		expect(await items.update(tee.id, { quantity: 3, unit: 'set' })).toMatchObject({
+			quantity: 3,
+			unit: 'set'
+		});
+	});
+
+	it('lists brands, sizes and fits in use once each, A to Z, without archived items', async () => {
+		const { items } = setup();
+		await items.create({
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'A',
+			brand: 'Uniqlo',
+			size: 'M',
+			fit: 'Boxy'
+		});
+		await items.create({
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'B',
+			brand: 'uniqlo',
+			size: 'L'
+		});
+		await items.create({ category: 'tops', section: 'T-shirts', name: 'C', brand: 'Aritzia' });
+		const old = await items.create({
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'D',
+			brand: 'Gone'
+		});
+		await items.archive(old.id);
+		expect(await items.listFieldValues()).toEqual({
+			brands: ['Aritzia', 'Uniqlo'],
+			sizes: ['L', 'M'],
+			fits: ['Boxy']
+		});
+	});
+});

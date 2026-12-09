@@ -4,6 +4,7 @@
 // Work package A implements createItemService. The interface is frozen: a change to it needs a
 // note in the builder's report.
 
+import { defaultUnit } from '../shared/units';
 import { and, asc, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { monotonicFactory } from 'ulid';
 import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../shared/sections';
@@ -21,7 +22,8 @@ import {
 	type ItemFiltersParsed,
 	type ItemUpdate,
 	type Photo,
-	type TagCount
+	type TagCount,
+	type FieldValues
 } from '../shared/types';
 import { schema, type Db } from './db';
 import { NotFoundError } from './errors';
@@ -97,6 +99,25 @@ export interface ItemService {
 	 * For filter menus and form hints.
 	 */
 	listColors(): Promise<string[]>;
+
+	/**
+	 * Lists the different brands, sizes and fits of the items that are not archived, A to Z.
+	 * Values that differ only in case show one time. For the combobox hints of the forms.
+	 */
+	listFieldValues(): Promise<FieldValues>;
+}
+
+/** The different values, A to Z. Values that differ only in case show one time, the first in sort. */
+export function distinctValues(values: Iterable<string | null>): string[] {
+	const seen = new Map<string, string>();
+	for (const value of values) {
+		const text = (value ?? '').trim();
+		if (text === '') continue;
+		const key = text.toLowerCase();
+		const old = seen.get(key);
+		if (old === undefined || text < old) seen.set(key, text);
+	}
+	return [...seen.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
 }
 
 const { item, itemTag, photo, tag } = schema;
@@ -351,6 +372,8 @@ export function createItemService(db: Db): ItemService {
 						colorSecondary: data.colorSecondary ?? null,
 						size: data.size ?? null,
 						fit: data.fit ?? null,
+						quantity: data.quantity,
+						unit: data.unit ?? defaultUnit(data.category, data.section),
 						status: data.status,
 						notes: data.notes,
 						acquiredOn: data.acquiredOn ?? null,
@@ -454,6 +477,19 @@ export function createItemService(db: Db): ItemService {
 				if (old === undefined || trimmedValue < old) seen.set(key, trimmedValue);
 			}
 			return [...seen.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
+		},
+
+		listFieldValues() {
+			const rows = db
+				.select({ brand: item.brand, size: item.size, fit: item.fit })
+				.from(item)
+				.where(isNull(item.archivedAt))
+				.all();
+			return {
+				brands: distinctValues(rows.map((row) => row.brand)),
+				sizes: distinctValues(rows.map((row) => row.size)),
+				fits: distinctValues(rows.map((row) => row.fit))
+			};
 		}
 	};
 

@@ -2,7 +2,8 @@
 // Work package C implements the handlers in tools.ts. The names and inputs here are frozen.
 
 import { z } from 'zod';
-import { COLORS } from '../../shared/colors';
+import { ALL_COLORS } from '../../shared/colors';
+import { MAX_QUANTITY, UNITS } from '../../shared/units';
 import { CATEGORIES, MAX_SEARCH_LIMIT, STATUSES } from '../../shared/types';
 import { CONTACT_SHEET_MAX_ITEMS } from '../photos';
 
@@ -20,7 +21,7 @@ export type ToolName = (typeof TOOL_NAMES)[number];
 const category = z.enum(CATEGORIES).describe('Category of the item');
 const status = z.enum(STATUSES).describe('How much Abby likes or wears the item');
 const id = z.string().min(1).describe('Item id (ULID)');
-const color = z.enum(COLORS);
+const color = z.enum(ALL_COLORS);
 
 /** Filters that search_items and contact_sheet share. */
 export const filterShape = {
@@ -62,10 +63,25 @@ const itemFields = {
 	color: z
 		.union([color, z.literal('')])
 		.optional()
-		.describe('Main color, from the palette. Use multicolor for prints. Empty string clears it'),
+		.describe(
+			'Main color, from the palette. Use multicolor for prints and a denim_ wash for denim. Empty string clears it'
+		),
 	color_secondary: color.nullable().optional().describe('Second color, from the palette, or null'),
 	size: z.string().nullable().optional(),
 	fit: z.string().nullable().optional().describe('How the item fits, free text'),
+	quantity: z
+		.number()
+		.int()
+		.min(1)
+		.max(MAX_QUANTITY)
+		.optional()
+		.describe('How many of the item, in its unit. Default 1'),
+	unit: z
+		.enum(UNITS)
+		.optional()
+		.describe(
+			'Unit of the quantity. When absent on create: pair for shoes, socks and tights, else each'
+		),
 	status: status.optional(),
 	notes: z.string().optional(),
 	acquired_on: z.string().nullable().optional().describe('Date as YYYY-MM-DD'),

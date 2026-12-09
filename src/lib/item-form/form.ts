@@ -34,6 +34,12 @@ function formTextOrNull(data: FormData, name: string): string | null {
 	return value === '' ? null : value;
 }
 
+/** Reads the quantity field. Absent or blank gives undefined. Text that is not a number gives NaN, for the schema to refuse. */
+function formQuantity(data: FormData): number | undefined {
+	const value = formText(data, 'quantity').trim();
+	return value === '' ? undefined : Number(value);
+}
+
 /** Splits one text field on commas. Drops empty parts. Case and duplicates stay: the service cleans them. */
 export function parseTags(text: string): string[] {
 	return text
@@ -67,6 +73,11 @@ export function itemCreateFromForm(data: FormData): ItemCreate {
 	// An empty status means "use the default". An unknown one is left for the schema to refuse.
 	const status = formText(data, 'status');
 	if (status !== '') input.status = status as ItemCreate['status'];
+	const quantity = formQuantity(data);
+	if (quantity !== undefined) input.quantity = quantity;
+	// An empty unit means "pick from the section" (defaultUnit in the service).
+	const unit = formText(data, 'unit');
+	if (unit !== '') input.unit = unit as ItemCreate['unit'];
 	return input;
 }
 
@@ -89,6 +100,9 @@ export function itemUpdateFromForm(data: FormData): ItemUpdate {
 		if (data.has(field)) patch[field] = formTextOrNull(data, field);
 	}
 	if (data.has('tags')) patch.tags = parseTags(formText(data, 'tags'));
+	const quantity = formQuantity(data);
+	if (quantity !== undefined) patch.quantity = quantity;
+	if (formText(data, 'unit') !== '') patch.unit = formText(data, 'unit') as ItemUpdate['unit'];
 	return patch;
 }
 

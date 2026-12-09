@@ -22,6 +22,21 @@ describe('parseTags', () => {
 	});
 });
 
+describe('quantity and unit fields', () => {
+	it('reads the quantity as a number and leaves blank fields out', () => {
+		const base = { category: 'tops', section: 'T-shirts', name: 'Tee' };
+		expect(itemCreateFromForm(form({ ...base, quantity: '4', unit: 'pair' }))).toMatchObject({
+			quantity: 4,
+			unit: 'pair'
+		});
+		const blank = itemCreateFromForm(form({ ...base, quantity: ' ', unit: '' }));
+		expect(blank).not.toHaveProperty('quantity');
+		expect(blank).not.toHaveProperty('unit');
+		expect(itemCreateFromForm(form({ ...base, quantity: 'two' })).quantity).toBeNaN();
+		expect(itemUpdateFromForm(form({ quantity: '2' }))).toEqual({ quantity: 2 });
+	});
+});
+
 describe('itemCreateFromForm', () => {
 	it('turns empty optional fields into null', () => {
 		const input = itemCreateFromForm(

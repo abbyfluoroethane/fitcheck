@@ -5,7 +5,8 @@
 // and outputs (see src/lib/server/mcp/schemas.ts).
 
 import { z } from 'zod';
-import { COLORS } from './colors';
+import { ALL_COLORS, COLORS } from './colors';
+import { MAX_QUANTITY, UNITS, type Unit } from './units';
 
 export const CATEGORIES = [
 	'tops',
@@ -74,6 +75,10 @@ export interface Item {
 	colorSecondary: string | null;
 	size: string | null;
 	fit: string | null;
+	/** How many of the item: 1 or more. */
+	quantity: number;
+	/** The unit of the quantity (src/lib/shared/units.ts). */
+	unit: Unit;
 	status: Status;
 	/** Empty string when there are no notes. */
 	notes: string;
@@ -113,6 +118,13 @@ export interface CategorySections {
 	sections: SectionCount[];
 }
 
+/** The different brands, sizes and fits in use, A to Z. For the combobox hints of the forms. */
+export interface FieldValues {
+	brands: string[];
+	sizes: string[];
+	fits: string[];
+}
+
 export interface TagCount {
 	name: string;
 	/** Count of items with the tag. Archived items do not count. */
@@ -137,9 +149,16 @@ const isoDate = z
 
 export const categorySchema = z.enum(CATEGORIES);
 
-const COLOR_MESSAGE = `Choose one of: ${COLORS.join(', ')}`;
+const COLOR_MESSAGE = `Choose one of: ${COLORS.join(', ')}, or a denim wash: ${ALL_COLORS.filter((c) => !(COLORS as readonly string[]).includes(c)).join(', ')}`;
 /** A palette color. Case is ignored. */
-export const colorSchema = trimmed.toLowerCase().pipe(z.enum(COLORS, { error: COLOR_MESSAGE }));
+export const colorSchema = trimmed.toLowerCase().pipe(z.enum(ALL_COLORS, { error: COLOR_MESSAGE }));
+
+export const unitSchema = z.enum(UNITS, { error: `Choose one of: ${UNITS.join(', ')}` });
+export const quantitySchema = z
+	.number({ error: 'Enter a whole number' })
+	.int('Enter a whole number')
+	.min(1, 'At least 1')
+	.max(MAX_QUANTITY, `At most ${MAX_QUANTITY}`);
 /** A palette color, or '' for not set. */
 const mainColor = z.union([z.literal(''), colorSchema], { error: COLOR_MESSAGE });
 /** A palette color, or null. '' becomes null. Absent stays absent. */
@@ -162,6 +181,9 @@ export const itemCreateSchema = z.object({
 	colorSecondary: secondColor,
 	size: optionalText(40),
 	fit: optionalText(200),
+	quantity: quantitySchema.default(1),
+	/** When absent, the service picks one from the category and section (defaultUnit). */
+	unit: unitSchema.optional(),
 	status: statusSchema.default(DEFAULT_STATUS),
 	notes: trimmed.max(4000).default(''),
 	acquiredOn: z
@@ -189,6 +211,8 @@ export const itemUpdateSchema = z.object({
 	colorSecondary: secondColor,
 	size: optionalText(40),
 	fit: optionalText(200),
+	quantity: quantitySchema.optional(),
+	unit: unitSchema.optional(),
 	status: statusSchema.optional(),
 	notes: trimmed.max(4000).optional(),
 	acquiredOn: z

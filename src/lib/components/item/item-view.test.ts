@@ -12,6 +12,8 @@ const item: Item = {
 	colorSecondary: null,
 	size: 'M',
 	fit: null,
+	quantity: 1,
+	unit: 'each',
 	status: 'ok',
 	notes: '',
 	acquiredOn: '2024-03-04',

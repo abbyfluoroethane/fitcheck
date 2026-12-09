@@ -1,8 +1,10 @@
 <script lang="ts">
 	// One item in a grid: the 3:4 photo, the name and the section. The whole card is a link to
-	// the item screen. The badge shows only what needs a look: rarely worn, donate, archived.
+	// the item screen. The badge shows only what needs a look: rarely worn, donate, archived. A
+	// quantity other than 1 each shows in the corner, like "6 pairs".
 	import { ATTENTION_STATUSES } from '../../shared/status';
 	import type { Item } from '../../shared/types';
+	import { quantityText } from '../../shared/units';
 	import { itemUrl } from '../../shell/nav';
 	import { cn } from '../../utils';
 	import { Badge } from '../ui/badge';
@@ -24,6 +26,7 @@
 	} = $props();
 
 	const archived = $derived(item.archivedAt !== null);
+	const quantity = $derived(quantityText(item.quantity, item.unit));
 	const statusShown = $derived(
 		showStatus === 'always' ||
 			(showStatus === 'attention' && ATTENTION_STATUSES.includes(item.status))
@@ -45,6 +48,14 @@
 			category={item.category}
 			class="transition-[filter] group-hover/item-card:brightness-95"
 		/>
+		{#if quantity}
+			<Badge
+				variant="secondary"
+				class="absolute right-1.5 bottom-1.5 bg-background/90 tabular-nums backdrop-blur-sm"
+			>
+				{quantity}
+			</Badge>
+		{/if}
 		{#if archived || statusShown}
 			<div class="absolute top-1.5 left-1.5 flex flex-col items-start gap-1">
 				{#if archived}
