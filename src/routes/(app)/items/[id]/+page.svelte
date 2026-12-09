@@ -104,6 +104,7 @@
 						<ItemEditForm
 							{item}
 							categorySections={data.categorySections}
+							fieldValues={data.fieldValues}
 							tags={data.tags}
 							onDone={doneEditing}
 						/>

@@ -96,6 +96,12 @@ describe('migration 0003: split categories and the color palette', () => {
 			{ id: 'tights', category: 'underwear', color: '', color_secondary: null, notes: '' }
 		]);
 		expect(db.all(sql`select id from photo`)).toEqual([{ id: 'p1' }]);
+		// Migration 0004: every item gets quantity 1, and tights start as pairs.
+		expect(db.all(sql`select id, quantity, unit from item order by id`)).toEqual([
+			{ id: 'bag', quantity: 1, unit: 'each' },
+			{ id: 'pjs', quantity: 1, unit: 'each' },
+			{ id: 'tights', quantity: 1, unit: 'pair' }
+		]);
 		expect(db.all(sql`select item_id from item_tag`)).toEqual([{ item_id: 'bag' }]);
 		expect(db.get<{ foreign_keys: number }>(sql`pragma foreign_keys`)?.foreign_keys).toBe(1);
 	});

@@ -19,6 +19,8 @@ export const load: PageServerLoad = async ({ url }) => {
 	return {
 		...meta,
 		categorySections: await items.listSections(),
+		fieldValues: await items.listFieldValues(),
+		tags: await items.listTags(),
 		defaults: quickAddDefaults(url.searchParams)
 	};
 };

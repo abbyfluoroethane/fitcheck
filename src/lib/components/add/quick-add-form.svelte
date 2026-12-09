@@ -1,10 +1,16 @@
 <script lang="ts">
 	// The quick add form. One hand, one item after another. The photo sits beside the name and the
-	// color, then the category and the section. "Save and add next" keeps the category and the
+	// color, then the category, the section and the quantity. "More details" holds the optional
+	// fields; it stays open or closed across visits. "Save and add next" keeps the category and the
 	// section, clears the rest, shows a toast and puts the focus on the photo.
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import ItemDetailFields from '#lib/components/item/item-detail-fields.svelte';
+	import QuantityField from '#lib/components/shared/quantity-field.svelte';
+	import StatusToggle from '#lib/components/shared/status-toggle.svelte';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.ts';
 	import { toast } from 'svelte-sonner';
 	import ColorSwatches from '#lib/components/shared/color-swatches.svelte';
 	import { CategoryIcon } from '#lib/components/shared/index.ts';
@@ -14,23 +20,39 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.ts';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.ts';
 	import { OTHER_SECTION, isCategory, sectionsForCategory } from '#lib/item-form/form.ts';
+	import { isDenim } from '#lib/shared/colors.ts';
 	import {
 		CATEGORIES,
 		CATEGORY_LABELS,
+		DEFAULT_STATUS,
+		STATUSES,
 		type Category,
-		type CategorySections
+		type CategorySections,
+		type FieldValues,
+		type Status,
+		type TagCount
 	} from '#lib/shared/types.ts';
+	import { defaultUnit, isUnit, type Unit } from '#lib/shared/units.ts';
 	import { itemUrl } from '#lib/shell/nav.ts';
 	import PhotoPicker from './photo-picker.svelte';
 	import { startSectionChoice } from './section-choice';
 
 	interface Props {
 		categorySections: CategorySections[];
+		fieldValues: FieldValues;
+		tags: TagCount[];
 		defaults: { category: string; section: string };
 		issues?: Record<string, string>;
 		values?: Record<string, string>;
 	}
-	let { categorySections, defaults, issues = {}, values = {} }: Props = $props();
+	let {
+		categorySections,
+		fieldValues,
+		tags: tagsInUse,
+		defaults,
+		issues = {},
+		values = {}
+	}: Props = $props();
 
 	/* svelte-ignore state_referenced_locally */
 	const startCategory = values.category ?? defaults.category;
@@ -47,12 +69,54 @@
 	let name = $state(values.name ?? '');
 	/* svelte-ignore state_referenced_locally */
 	let color = $state(values.color ?? '');
+	// After a refused save, the form shows what was typed again.
+	/* svelte-ignore state_referenced_locally */
+	const start = values;
+	let quantity = $state(Number(start.quantity) || 1);
+	/** The unit the user picked. Null follows the section (defaultUnit). */
+	let unitChoice = $state<Unit | null>(isUnit(start.unit) ? start.unit : null);
+	let colorSecondary = $state(start.colorSecondary ?? '');
+	let status = $state<Status>(STATUSES.find((value) => value === start.status) ?? DEFAULT_STATUS);
+	let brand = $state(start.brand ?? '');
+	let size = $state(start.size ?? '');
+	let fit = $state(start.fit ?? '');
+	let acquiredOn = $state(start.acquiredOn ?? '');
+	let tags = $state(start.tags ?? '');
+	let notes = $state(start.notes ?? '');
+
+	const DETAILS_KEY = 'fitcheck:add-details-open';
+	let detailsOpen = $state(false);
+	onMount(() => {
+		// Open after a refused save that had details, else as the user left it.
+		const typed = [colorSecondary, brand, size, fit, acquiredOn, tags, notes].some(Boolean);
+		detailsOpen =
+			typed ||
+			Object.keys(issues).some((key) => DETAIL_FIELDS.has(key)) ||
+			localStorage.getItem(DETAILS_KEY) === '1';
+	});
+	const DETAIL_FIELDS = new Set([
+		'colorSecondary',
+		'status',
+		'brand',
+		'size',
+		'fit',
+		'acquiredOn',
+		'tags',
+		'notes'
+	]);
+	function toggleDetails(open: boolean) {
+		detailsOpen = open;
+		localStorage.setItem(DETAILS_KEY, open ? '1' : '0');
+	}
 	let saving = $state<'next' | 'open' | null>(null);
 	let previewUrl = $state<string | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let formElement = $state<HTMLFormElement | null>(null);
 
 	const sections = $derived(category ? sectionsForCategory(category, categorySections) : []);
+	const sectionText = $derived(section === OTHER_SECTION ? sectionOther : section);
+	const unit = $derived(unitChoice ?? defaultUnit(category, sectionText));
+	const denim = $derived(isDenim(sectionText, name));
 
 	function chooseCategory(next: string) {
 		if (!isCategory(next) || next === category) return;
@@ -64,6 +128,11 @@
 	async function startNext() {
 		name = '';
 		color = '';
+		quantity = 1;
+		unitChoice = null;
+		colorSecondary = '';
+		status = DEFAULT_STATUS;
+		brand = size = fit = acquiredOn = tags = notes = '';
 		if (previewUrl) URL.revokeObjectURL(previewUrl);
 		previewUrl = null;
 		if (fileInput) fileInput.value = '';
@@ -131,6 +200,7 @@
 					labelledby="color-label"
 					invalid={Boolean(issues.color)}
 					disabled={saving !== null}
+					{denim}
 				/>
 				{#if issues.color}<Field.Error>{issues.color}</Field.Error>{/if}
 			</Field.Field>
@@ -200,6 +270,71 @@
 		{/if}
 		{#if issues.section}<Field.Error>{issues.section}</Field.Error>{/if}
 	</Field.Field>
+
+	<Field.Field data-invalid={issues.quantity || issues.unit ? true : undefined}>
+		<Field.Label for="add-quantity">Quantity</Field.Label>
+		<QuantityField
+			idPrefix="add"
+			bind:quantity
+			{unit}
+			onUnitChange={(next: Unit) => (unitChoice = next)}
+			invalid={Boolean(issues.quantity)}
+			disabled={saving !== null}
+		/>
+		{#if issues.quantity}<Field.Error>{issues.quantity}</Field.Error>{/if}
+		{#if issues.unit}<Field.Error>{issues.unit}</Field.Error>{/if}
+	</Field.Field>
+
+	<Collapsible.Root open={detailsOpen} onOpenChange={toggleDetails} class="flex flex-col gap-6">
+		<Collapsible.Trigger>
+			{#snippet child({ props })}
+				<Button {...props} type="button" variant="ghost" class="-mx-3 w-fit gap-2 px-3">
+					More details
+					<ChevronDownIcon
+						class={['transition-transform', detailsOpen && 'rotate-180']}
+						aria-hidden="true"
+					/>
+				</Button>
+			{/snippet}
+		</Collapsible.Trigger>
+		<Collapsible.Content forceMount>
+			{#snippet child({ props, open })}
+				<!-- Mounted when closed too, so the fields post with the form and keep their values. -->
+				<div {...props} class={['flex flex-col gap-6', !open && 'hidden']}>
+					<Field.Field data-invalid={issues.colorSecondary ? true : undefined}>
+						<Field.Label id="color-secondary-label">Second color</Field.Label>
+						<ColorSwatches
+							name="colorSecondary"
+							bind:value={colorSecondary}
+							labelledby="color-secondary-label"
+							invalid={Boolean(issues.colorSecondary)}
+							disabled={saving !== null}
+							{denim}
+						/>
+						{#if issues.colorSecondary}<Field.Error>{issues.colorSecondary}</Field.Error>{/if}
+					</Field.Field>
+
+					<Field.Field data-invalid={issues.status ? true : undefined}>
+						<Field.Label>Status</Field.Label>
+						<StatusToggle bind:value={status} name="status" disabled={saving !== null} />
+					</Field.Field>
+
+					<ItemDetailFields
+						idPrefix="add"
+						{fieldValues}
+						{tagsInUse}
+						{issues}
+						bind:brand
+						bind:size
+						bind:fit
+						bind:acquiredOn
+						bind:tags
+						bind:notes
+					/>
+				</div>
+			{/snippet}
+		</Collapsible.Content>
+	</Collapsible.Root>
 
 	<div class="flex flex-col gap-3">
 		<Button

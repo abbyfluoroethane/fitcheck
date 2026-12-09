@@ -95,6 +95,8 @@ describe('search_items', () => {
 					color_secondary: null,
 					brand: 'Uniqlo',
 					size: null,
+					quantity: 1,
+					unit: 'each',
 					status: 'ok',
 					tags: ['basic'],
 					has_photo: true
@@ -310,6 +312,24 @@ describe('create_item, update_item, archive_item', () => {
 		const result = await call('create_item', { category: 'hats', section: 'Caps', name: 'Cap' });
 		expect(result.isError).toBe(true);
 		expect(texts(result)[0]).toContain('category');
+	});
+
+	it('takes a quantity and a unit, and picks the unit from the section when absent', async () => {
+		const socks = firstJson(
+			await call('create_item', {
+				category: 'underwear',
+				section: 'Socks',
+				name: 'Wool socks',
+				quantity: 4,
+				color: 'denim_dark'
+			})
+		);
+		expect(socks).toMatchObject({ quantity: 4, unit: 'pair', color: 'denim_dark' });
+		const changed = firstJson(
+			await call('update_item', { id: socks.id, unit: 'pack', quantity: 1 })
+		);
+		expect(changed).toMatchObject({ quantity: 1, unit: 'pack' });
+		expect((await call('update_item', { id: socks.id, quantity: 0 })).isError).toBe(true);
 	});
 
 	it('gives isError for an unknown id', async () => {

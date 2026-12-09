@@ -12,6 +12,7 @@ import {
 	uniqueIndex
 } from 'drizzle-orm/sqlite-core';
 import { CATEGORIES, STATUSES } from '../../shared/types';
+import { UNITS } from '../../shared/units';
 
 export const item = sqliteTable(
 	'item',
@@ -26,6 +27,10 @@ export const item = sqliteTable(
 		colorSecondary: text('color_secondary'),
 		size: text('size'),
 		fit: text('fit'),
+		/** 1 or more. */
+		quantity: integer('quantity').notNull().default(1),
+		/** A key of UNITS (src/lib/shared/units.ts). */
+		unit: text('unit', { enum: UNITS }).notNull().default('each'),
 		status: text('status', { enum: STATUSES }).notNull().default('ok'),
 		notes: text('notes').notNull().default(''),
 		acquiredOn: text('acquired_on'),

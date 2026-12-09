@@ -39,6 +39,8 @@ export interface ItemFieldsInput {
 	color_secondary?: string | null;
 	size?: string | null;
 	fit?: string | null;
+	quantity?: number;
+	unit?: ItemCreate['unit'];
 	status?: ItemCreate['status'];
 	notes?: string;
 	acquired_on?: string | null;
@@ -56,6 +58,8 @@ function toItemFields(input: ItemFieldsInput): ItemUpdate {
 		colorSecondary: input.color_secondary,
 		size: input.size,
 		fit: input.fit,
+		quantity: input.quantity,
+		unit: input.unit,
 		status: input.status,
 		notes: input.notes,
 		acquiredOn: input.acquired_on,
@@ -121,6 +125,8 @@ export function toSearchRow(item: Item): Record<string, unknown> {
 		color_secondary: item.colorSecondary,
 		brand: item.brand,
 		size: item.size,
+		quantity: item.quantity,
+		unit: item.unit,
 		status: item.status,
 		tags: item.tags,
 		has_photo: item.primaryPhotoId !== null,
@@ -140,6 +146,8 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 		color_secondary: item.colorSecondary,
 		size: item.size,
 		fit: item.fit,
+		quantity: item.quantity,
+		unit: item.unit,
 		status: item.status,
 		notes: item.notes,
 		acquired_on: item.acquiredOn,

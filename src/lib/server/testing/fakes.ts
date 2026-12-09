@@ -4,6 +4,8 @@
 //
 // The fake photo service does no image work. Every image it returns is TINY_JPEG.
 
+import { defaultUnit } from '../../shared/units';
+import { distinctValues } from '../items';
 import { ulid } from 'ulid';
 import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../../shared/sections';
 import {
@@ -157,6 +159,8 @@ export function createFakeServices(): FakeServices {
 					colorSecondary: parsed.colorSecondary ?? null,
 					size: parsed.size ?? null,
 					fit: parsed.fit ?? null,
+					quantity: parsed.quantity,
+					unit: parsed.unit ?? defaultUnit(parsed.category, parsed.section),
 					status: parsed.status,
 					notes: parsed.notes,
 					acquiredOn: parsed.acquiredOn ?? null,
@@ -250,6 +254,14 @@ export function createFakeServices(): FakeServices {
 			return Promise.resolve(
 				[...seen.values()].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
 			);
+		},
+		listFieldValues() {
+			const rows = live();
+			return Promise.resolve({
+				brands: distinctValues(rows.map((row) => row.brand)),
+				sizes: distinctValues(rows.map((row) => row.size)),
+				fits: distinctValues(rows.map((row) => row.fit))
+			});
 		}
 	};
 

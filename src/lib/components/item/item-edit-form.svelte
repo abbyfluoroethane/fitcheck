@@ -10,6 +10,7 @@
 		CATEGORY_LABELS,
 		type Category,
 		type CategorySections,
+		type FieldValues,
 		type ItemDetail,
 		type TagCount
 	} from '../../shared/types';
@@ -18,19 +19,23 @@
 	import { Input } from '../ui/input';
 	import * as NativeSelect from '../ui/native-select';
 	import { Spinner } from '../ui/spinner';
-	import { Textarea } from '../ui/textarea';
+	import { isDenim } from '../../shared/colors';
+	import type { Unit } from '../../shared/units';
 	import ColorSwatches from '../shared/color-swatches.svelte';
+	import QuantityField from '../shared/quantity-field.svelte';
 	import Combobox from './combobox.svelte';
-	import { addTag, tagHints } from './item-view';
+	import ItemDetailFields from './item-detail-fields.svelte';
 
 	let {
 		item,
 		categorySections,
+		fieldValues,
 		tags: tagsInUse,
 		onDone
 	}: {
 		item: ItemDetail;
 		categorySections: CategorySections[];
+		fieldValues: FieldValues;
 		tags: TagCount[];
 		/** Runs after a good save or a cancel. */
 		onDone: (saved: boolean) => void;
@@ -44,6 +49,14 @@
 	let color = $state(start.color);
 	let colorSecondary = $state(start.colorSecondary ?? '');
 	let tags = $state(start.tags.join(', '));
+	let name = $state(start.name);
+	let quantity = $state(start.quantity);
+	let unit = $state<Unit>(start.unit);
+	let brand = $state(start.brand ?? '');
+	let size = $state(start.size ?? '');
+	let fit = $state(start.fit ?? '');
+	let acquiredOn = $state(start.acquiredOn ?? '');
+	let notes = $state(start.notes);
 	let issues = $state<Record<string, string>>({});
 	let saving = $state(false);
 	let nameRef = $state<HTMLInputElement | null>(null);
@@ -52,7 +65,7 @@
 	let formRef = $state<HTMLFormElement | null>(null);
 
 	const sections = $derived(sectionsForCategory(category, categorySections));
-	const hints = $derived(tagHints(tagsInUse, tags));
+	const denim = $derived(isDenim(section, name));
 
 	onMount(() => nameRef?.focus());
 </script>
@@ -97,7 +110,7 @@
 				required
 				maxlength={200}
 				autocomplete="off"
-				value={start.name}
+				bind:value={name}
 				aria-invalid={issues.name ? true : undefined}
 			/>
 			<Field.Error errors={fieldErrors(issues.name)} />
@@ -141,6 +154,7 @@
 					bind:value={color}
 					labelledby="item-color-label"
 					invalid={Boolean(issues.color)}
+					{denim}
 				/>
 				<Field.Error errors={fieldErrors(issues.color)} />
 			</Field.Field>
@@ -152,97 +166,36 @@
 					bind:value={colorSecondary}
 					labelledby="item-color-secondary-label"
 					invalid={Boolean(issues.colorSecondary)}
+					{denim}
 				/>
 				<Field.Error errors={fieldErrors(issues.colorSecondary)} />
 			</Field.Field>
-
-			<Field.Field data-invalid={issues.brand ? true : undefined}>
-				<Field.Label for="item-brand">Brand</Field.Label>
-				<Input
-					id="item-brand"
-					name="brand"
-					autocomplete="off"
-					value={start.brand ?? ''}
-					aria-invalid={issues.brand ? true : undefined}
-				/>
-				<Field.Error errors={fieldErrors(issues.brand)} />
-			</Field.Field>
-
-			<Field.Field data-invalid={issues.size ? true : undefined}>
-				<Field.Label for="item-size">Size</Field.Label>
-				<Input
-					id="item-size"
-					name="size"
-					autocomplete="off"
-					value={start.size ?? ''}
-					aria-invalid={issues.size ? true : undefined}
-				/>
-				<Field.Error errors={fieldErrors(issues.size)} />
-			</Field.Field>
-
-			<Field.Field data-invalid={issues.fit ? true : undefined}>
-				<Field.Label for="item-fit">Fit</Field.Label>
-				<Input
-					id="item-fit"
-					name="fit"
-					autocomplete="off"
-					value={start.fit ?? ''}
-					aria-invalid={issues.fit ? true : undefined}
-				/>
-				<Field.Error errors={fieldErrors(issues.fit)} />
-			</Field.Field>
-
-			<Field.Field data-invalid={issues.acquiredOn ? true : undefined}>
-				<Field.Label for="item-acquired">Acquired on</Field.Label>
-				<Input
-					id="item-acquired"
-					name="acquiredOn"
-					type="date"
-					value={start.acquiredOn ?? ''}
-					aria-invalid={issues.acquiredOn ? true : undefined}
-				/>
-				<Field.Error errors={fieldErrors(issues.acquiredOn)} />
-			</Field.Field>
 		</div>
 
-		<Field.Field data-invalid={issues.tags ? true : undefined}>
-			<Field.Label for="item-tags">Tags</Field.Label>
-			<Input
-				id="item-tags"
-				name="tags"
-				autocomplete="off"
-				bind:value={tags}
-				aria-invalid={issues.tags ? true : undefined}
+		<Field.Field data-invalid={issues.quantity || issues.unit ? true : undefined}>
+			<Field.Label for="item-quantity">Quantity</Field.Label>
+			<QuantityField
+				idPrefix="item"
+				bind:quantity
+				{unit}
+				onUnitChange={(next: Unit) => (unit = next)}
+				invalid={Boolean(issues.quantity)}
 			/>
-			<Field.Description>Separate tags with commas, for example: goth, summer</Field.Description>
-			{#if hints.length > 0}
-				<div class="flex flex-wrap gap-1.5" role="group" aria-label="Tags in use">
-					{#each hints as hint (hint)}
-						<Button
-							variant="outline"
-							size="xs"
-							aria-label="Add tag {hint}"
-							onclick={() => (tags = addTag(tags, hint))}
-						>
-							+ {hint}
-						</Button>
-					{/each}
-				</div>
-			{/if}
-			<Field.Error errors={fieldErrors(issues.tags)} />
+			<Field.Error errors={fieldErrors(issues.quantity ?? issues.unit)} />
 		</Field.Field>
 
-		<Field.Field data-invalid={issues.notes ? true : undefined}>
-			<Field.Label for="item-notes">Notes</Field.Label>
-			<Textarea
-				id="item-notes"
-				name="notes"
-				rows={4}
-				value={start.notes}
-				aria-invalid={issues.notes ? true : undefined}
-			/>
-			<Field.Error errors={fieldErrors(issues.notes)} />
-		</Field.Field>
+		<ItemDetailFields
+			idPrefix="item"
+			{fieldValues}
+			{tagsInUse}
+			{issues}
+			bind:brand
+			bind:size
+			bind:fit
+			bind:acquiredOn
+			bind:tags
+			bind:notes
+		/>
 	</Field.Group>
 
 	<div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
