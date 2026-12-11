@@ -39,11 +39,22 @@ let db: Db;
 let dir: string;
 let photos: PhotoService;
 
+const OWNER = 'owner-a';
+
 function addItem(name = 'Black tee'): string {
 	const id = ulid();
 	const now = new Date().toISOString();
 	db.insert(item)
-		.values({ id, category: 'tops', section: 'T-shirts', name, createdAt: now, updatedAt: now })
+		.values({
+			id,
+			ownerId: OWNER,
+			groupId: id,
+			category: 'tops',
+			section: 'T-shirts',
+			name,
+			createdAt: now,
+			updatedAt: now
+		})
 		.run();
 	return id;
 }
@@ -58,7 +69,7 @@ async function exists(file: string): Promise<boolean> {
 beforeEach(async () => {
 	db = createTestDb();
 	dir = await fs.mkdtemp(path.join(os.tmpdir(), 'fitcheck-photos-'));
-	photos = createPhotoService(db, dir);
+	photos = createPhotoService(db, dir, OWNER);
 });
 
 afterEach(async () => {
@@ -305,5 +316,151 @@ describe('contactSheet', () => {
 			name: `Item ${i}`
 		}));
 		await expect(photos.contactSheet(many)).rejects.toBeInstanceOf(ValidationError);
+	});
+});
+
+describe('owners', () => {
+	it('a photo of another user acts as unknown', async () => {
+		const itemId = addItem();
+		const photo = await photos.save(itemId, await image(100, 100));
+		const other = createPhotoService(db, dir, 'owner-b');
+		await expect(other.save(itemId, await image(100, 100))).rejects.toBeInstanceOf(NotFoundError);
+		expect(await other.list(itemId)).toEqual([]);
+		expect(await other.getFile(photo.id, 'thumb')).toBeNull();
+		expect(await other.readMcpJpeg(itemId)).toBeNull();
+		await expect(other.setPrimary(photo.id)).rejects.toBeInstanceOf(NotFoundError);
+		await expect(other.remove(photo.id)).rejects.toBeInstanceOf(NotFoundError);
+		expect(await photos.list(itemId)).toHaveLength(1);
+	});
+});
+
+describe('background removal', () => {
+	/** A fake rembg: the left half of the image becomes transparent. */
+	const fakeRemover = (calls: Buffer[] = []) => ({
+		async remove(data: Buffer) {
+			calls.push(data);
+			const { width = 2, height = 2 } = await sharp(data).metadata();
+			const mask = await sharp({
+				create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } }
+			})
+				.composite([
+					{
+						input: await sharp({
+							create: {
+								width: Math.max(1, Math.floor(width / 2)),
+								height,
+								channels: 4,
+								background: { r: 0, g: 0, b: 255, alpha: 1 }
+							}
+						})
+							.png()
+							.toBuffer(),
+						left: Math.floor(width / 2),
+						top: 0
+					}
+				])
+				.png()
+				.toBuffer();
+			return mask;
+		}
+	});
+
+	it('saves a cutout and makes the copies from it on a white background', async () => {
+		const calls: Buffer[] = [];
+		const service = createPhotoService(db, dir, OWNER, { backgroundRemover: fakeRemover(calls) });
+		const itemId = addItem();
+		const photo = await service.save(itemId, await image(200, 100));
+		expect(photo.hasCutout).toBe(true);
+		expect(calls).toHaveLength(1);
+		expect(await exists(path.join(dir, itemId, `${photo.id}.cutout.png`))).toBe(true);
+		const thumb = await sharp(path.join(dir, itemId, `${photo.id}.thumb.jpg`))
+			.raw()
+			.toBuffer({ resolveWithObject: true });
+		// The left half was transparent, so it is white now. The original was red there.
+		expect([...thumb.data.subarray(0, 3)].every((value) => value > 240)).toBe(true);
+	});
+
+	it('keeps the background when the remover fails or the caller says no', async () => {
+		const failing = { remove: () => Promise.reject(new Error('rembg is down')) };
+		const service = createPhotoService(db, dir, OWNER, { backgroundRemover: failing });
+		const itemId = addItem();
+		const quiet = console.error;
+		console.error = () => undefined;
+		try {
+			expect((await service.save(itemId, await image(100, 100))).hasCutout).toBe(false);
+		} finally {
+			console.error = quiet;
+		}
+		const calls: Buffer[] = [];
+		const working = createPhotoService(db, dir, OWNER, { backgroundRemover: fakeRemover(calls) });
+		const kept = await working.save(itemId, await image(100, 100), { removeBackground: false });
+		expect(kept.hasCutout).toBe(false);
+		expect(calls).toHaveLength(0);
+	});
+
+	it('removeBackground and restoreBackground switch the copies and keep the original', async () => {
+		const service = createPhotoService(db, dir, OWNER, { backgroundRemover: fakeRemover() });
+		const itemId = addItem();
+		const original = await image(200, 100);
+		const photo = await service.save(itemId, original, { removeBackground: false });
+		const thumbPath = path.join(dir, itemId, `${photo.id}.thumb.jpg`);
+		const before = await fs.readFile(thumbPath);
+
+		const cut = await service.removeBackground(photo.id);
+		expect(cut.hasCutout).toBe(true);
+		expect(await fs.readFile(thumbPath)).not.toEqual(before);
+
+		const back = await service.restoreBackground(photo.id);
+		expect(back.hasCutout).toBe(false);
+		expect(await exists(path.join(dir, itemId, `${photo.id}.cutout.png`))).toBe(false);
+		expect(await fs.readFile(path.join(dir, itemId, `${photo.id}.original.jpg`))).toEqual(original);
+		expect((await service.list(itemId))[0].hasCutout).toBe(false);
+	});
+
+	it('removeBackground needs a remover', async () => {
+		const itemId = addItem();
+		const photo = await photos.save(itemId, await image(100, 100));
+		expect(photos.canRemoveBackground()).toBe(false);
+		await expect(photos.removeBackground(photo.id)).rejects.toBeInstanceOf(ValidationError);
+	});
+
+	it('remove deletes the cutout too', async () => {
+		const service = createPhotoService(db, dir, OWNER, { backgroundRemover: fakeRemover() });
+		const itemId = addItem();
+		const photo = await service.save(itemId, await image(100, 100));
+		await service.remove(photo.id);
+		expect(await exists(path.join(dir, itemId))).toBe(false);
+	});
+});
+
+describe('saveFromUrl', () => {
+	it('saves the bytes that the fetcher gives', async () => {
+		const bytes = await image(120, 80);
+		const urls: string[] = [];
+		const service = createPhotoService(db, dir, OWNER, {
+			fetchImage: (url) => {
+				urls.push(url);
+				return Promise.resolve(bytes);
+			}
+		});
+		const itemId = addItem();
+		const photo = await service.saveFromUrl(itemId, 'https://shop.example.com/boot.jpg');
+		expect(urls).toEqual(['https://shop.example.com/boot.jpg']);
+		expect(photo.isPrimary).toBe(true);
+		expect(await fs.readFile(path.join(dir, itemId, `${photo.id}.original.jpg`))).toEqual(bytes);
+	});
+
+	it('does not fetch for an unknown item', async () => {
+		let called = false;
+		const service = createPhotoService(db, dir, OWNER, {
+			fetchImage: () => {
+				called = true;
+				return Promise.resolve(Buffer.alloc(0));
+			}
+		});
+		await expect(service.saveFromUrl('NOPE', 'https://x.example.com/a.jpg')).rejects.toBeInstanceOf(
+			NotFoundError
+		);
+		expect(called).toBe(false);
 	});
 });

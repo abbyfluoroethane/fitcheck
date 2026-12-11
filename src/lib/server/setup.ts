@@ -183,6 +183,8 @@ function effectiveValue(env: Env, key: SettingKey): string | null {
 			return env.oidc.clientSecret;
 		case 'OIDC_ALLOWED_SUBS':
 			return env.oidc.allowedSubs.length > 0 ? env.oidc.allowedSubs.join(', ') : null;
+		case 'OIDC_ALLOW_ANY_USER':
+			return env.oidc.allowAnyUser ? '1' : null;
 		case 'SESSION_SECRET':
 			return env.sessionSecret;
 		case 'MCP_API_TOKEN':

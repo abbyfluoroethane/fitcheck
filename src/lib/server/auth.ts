@@ -1,5 +1,9 @@
 // Login for the web UI: Pocket ID (OIDC, authorization code flow with PKCE) and a session
-// cookie. One user. src/hooks.server.ts calls getSessionUser on each request.
+// cookie. src/hooks.server.ts calls getSessionUser on each request.
+//
+// Users: the subs in OIDC_ALLOWED_SUBS are the admins. With OIDC_ALLOW_ANY_USER=1 every other
+// Pocket ID user can sign in too. Each user sees only their own wardrobe. Only admins can change
+// the settings (isAdmin).
 //
 // Work package D implements beginLogin, completeLogin, logout and the cookie check in
 // getSessionUser. The function signatures are frozen.
@@ -14,8 +18,11 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import * as client from 'openid-client';
 import { jwtVerify, SignJWT } from 'jose';
+import { getDb } from './db';
 import { getEnv, type Env } from './env';
+import { adoptUnowned } from './items';
 import { getSettings } from './settings';
+import { recordUser } from './users';
 
 export const SESSION_COOKIE = 'fitcheck_session';
 /** Holds the OIDC state, nonce, PKCE verifier and returnTo between /auth/login and /auth/callback. */
@@ -139,6 +146,20 @@ export async function verifyLoginState(
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * True when `sub` is an admin: a user in OIDC_ALLOWED_SUBS, or the dev user with
+ * DEV_AUTH_BYPASS=1. Admins can change the settings and run the setup wizard.
+ */
+export function isAdmin(sub: string, env: Pick<Env, 'devAuthBypass' | 'oidc'>): boolean {
+	if (env.devAuthBypass && sub === DEV_USER.sub) return true;
+	return env.oidc.allowedSubs.includes(sub);
+}
+
+/** The user who owns the items from before multi-user support, and who the static MCP token acts as. */
+export function firstAdmin(env: Pick<Env, 'devAuthBypass' | 'oidc'>): string | null {
+	return env.oidc.allowedSubs[0] ?? (env.devAuthBypass ? DEV_USER.sub : null);
 }
 
 /**
@@ -320,6 +341,10 @@ export async function completeLogin(event: RequestEvent): Promise<{ returnTo: st
 		name: str(claims.name) ?? str(claims.preferred_username) ?? str(claims.email) ?? claims.sub,
 		email: str(claims.email)
 	};
+	const db = getDb();
+	recordUser(db, { id: user.sub, name: user.name, email: user.email });
+	// The items from before multi-user support go to the first admin, when no owner was known at migration.
+	if (firstAdmin(getEnv()) === user.sub) adoptUnowned(db, user.sub);
 	event.cookies.set(SESSION_COOKIE, await signSession(user, settings.secret), {
 		httpOnly: true,
 		sameSite: 'lax',

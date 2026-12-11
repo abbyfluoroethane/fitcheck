@@ -8,7 +8,9 @@ import type {
 	ItemCreate,
 	ItemDetail,
 	ItemFilters,
-	ItemUpdate
+	ItemGroup,
+	ItemUpdate,
+	VariantCreate
 } from '../../shared/types';
 import type { ValidationIssue } from '../errors';
 
@@ -35,6 +37,7 @@ export interface ItemFieldsInput {
 	section?: string;
 	name?: string;
 	brand?: string | null;
+	model?: string | null;
 	color?: string;
 	color_secondary?: string | null;
 	size?: string | null;
@@ -54,6 +57,7 @@ function toItemFields(input: ItemFieldsInput): ItemUpdate {
 		section: input.section,
 		name: input.name,
 		brand: input.brand,
+		model: input.model,
 		color: input.color,
 		colorSecondary: input.color_secondary,
 		size: input.size,
@@ -86,12 +90,24 @@ export function toItemUpdate(input: ItemFieldsInput): ItemUpdate {
 	return toItemFields(input);
 }
 
+/** The fields of add_variant. The group fields are dropped: they come from the base item. */
+export function toVariantCreate(input: ItemFieldsInput): VariantCreate {
+	const { category, section, name, brand, model, ...rest } = toItemFields(input);
+	void category;
+	void section;
+	void name;
+	void brand;
+	void model;
+	return rest;
+}
+
 /** The filters that search_items and contact_sheet take. */
 export interface FiltersInput {
 	text?: string;
 	category?: ItemFilters['category'];
 	section?: string;
 	color?: string;
+	size?: string;
 	tag?: string;
 	status?: ItemFilters['status'];
 	include_archived?: boolean;
@@ -103,6 +119,7 @@ export function toFilters(input: FiltersInput, limit?: number): ItemFilters {
 		category: input.category,
 		section: input.section,
 		color: input.color,
+		size: input.size,
 		tag: input.tag,
 		status: input.status,
 		includeArchived: input.include_archived ?? false,
@@ -114,16 +131,53 @@ export function toFilters(input: FiltersInput, limit?: number): ItemFilters {
 	return filters;
 }
 
-/** One compact row of search_items. */
+/** One variant inside a group of search_items: only the fields that differ in a group. */
+export function toVariantRow(item: Item): Record<string, unknown> {
+	return {
+		id: item.id,
+		color: item.color,
+		color_secondary: item.colorSecondary,
+		size: item.size,
+		quantity: item.quantity,
+		unit: item.unit,
+		status: item.status,
+		tags: item.tags,
+		has_photo: item.primaryPhotoId !== null,
+		...(item.archivedAt ? { archived: true } : {})
+	};
+}
+
+/** One group of search_items: the shared fields, then the matching variants. */
+export function toGroupRow(group: ItemGroup): Record<string, unknown> {
+	return {
+		group_id: group.groupId,
+		category: group.category,
+		section: group.section,
+		name: group.name,
+		brand: group.brand,
+		model: group.model,
+		variants: group.variants.map(toVariantRow)
+	};
+}
+
+/** A label that tells variants apart: the name, then color and size. For contact sheets. */
+export function variantLabel(item: Item): string {
+	const parts = [item.color, item.size].filter((part): part is string => Boolean(part));
+	return parts.length > 0 ? `${item.name} (${parts.join(', ')})` : item.name;
+}
+
+/** One compact row of an item, with its group fields. */
 export function toSearchRow(item: Item): Record<string, unknown> {
 	return {
 		id: item.id,
+		group_id: item.groupId,
 		category: item.category,
 		section: item.section,
 		name: item.name,
 		color: item.color,
 		color_secondary: item.colorSecondary,
 		brand: item.brand,
+		model: item.model,
 		size: item.size,
 		quantity: item.quantity,
 		unit: item.unit,
@@ -138,10 +192,12 @@ export function toSearchRow(item: Item): Record<string, unknown> {
 export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 	return {
 		id: item.id,
+		group_id: item.groupId,
 		category: item.category,
 		section: item.section,
 		name: item.name,
 		brand: item.brand,
+		model: item.model,
 		color: item.color,
 		color_secondary: item.colorSecondary,
 		size: item.size,
@@ -156,7 +212,8 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 		created_at: item.createdAt,
 		updated_at: item.updatedAt,
 		primary_photo_id: item.primaryPhotoId,
-		photo_count: item.photos.length
+		photo_count: item.photos.length,
+		other_variants: item.variants.map(toVariantRow)
 	};
 }
 

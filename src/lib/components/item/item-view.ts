@@ -30,6 +30,7 @@ export function itemFacts(item: Item): Fact[] {
 		{ label: 'Category', value: CATEGORY_LABELS[item.category] },
 		{ label: 'Section', value: item.section },
 		{ label: 'Brand', value: item.brand ?? '' },
+		{ label: 'Model', value: item.model ?? '' },
 		{ label: 'Color', value: colorLabel(item.color) },
 		{ label: 'Second color', value: colorLabel(item.colorSecondary ?? '') },
 		{ label: 'Size', value: item.size ?? '' },

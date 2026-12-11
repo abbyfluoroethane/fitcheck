@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { collapseVariants } from '#lib/closet/variants.ts';
 	// The closet screen: search, filters and the grid of items. The URL holds the state.
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import {
@@ -74,8 +75,8 @@
 		<ClosetEmpty kind={empty} closet={data.state} />
 	{:else if view === 'flat'}
 		<ItemGrid>
-			{#each data.items as item (item.id)}
-				<ItemCard {item} />
+			{#each collapseVariants(data.items) as card (card.item.id)}
+				<ItemCard item={card.item} variants={card.variants} />
 			{/each}
 		</ItemGrid>
 	{:else if view === 'sections'}
@@ -87,8 +88,8 @@
 					class="[&>h2]:min-w-0 [&>h2]:truncate"
 				/>
 				<ItemGrid>
-					{#each group.items as item (item.id)}
-						<ItemCard {item} showSection={false} />
+					{#each collapseVariants(group.items) as card (card.item.id)}
+						<ItemCard item={card.item} variants={card.variants} showSection={false} />
 					{/each}
 				</ItemGrid>
 			</section>
@@ -115,8 +116,8 @@
 							class="[&>h2]:min-w-0 [&>h2]:truncate"
 						/>
 						<ItemGrid>
-							{#each group.items as item (item.id)}
-								<ItemCard {item} showSection={false} />
+							{#each collapseVariants(group.items) as card (card.item.id)}
+								<ItemCard item={card.item} variants={card.variants} showSection={false} />
 							{/each}
 						</ItemGrid>
 					</div>

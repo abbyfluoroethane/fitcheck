@@ -380,12 +380,12 @@ export interface McpConnection {
 	lastUsedAt: string | null;
 }
 
-/** The connections that are not revoked, newest first. */
-export function listConnections(deps: Omit<OAuthDeps, 'secret'>): McpConnection[] {
+/** The connections of one user (the `sub` who approved them) that are not revoked, newest first. */
+export function listConnections(deps: Omit<OAuthDeps, 'secret'>, subject: string): McpConnection[] {
 	return deps.db
 		.select()
 		.from(mcpGrant)
-		.where(isNull(mcpGrant.revokedAt))
+		.where(and(isNull(mcpGrant.revokedAt), eq(mcpGrant.subject, subject)))
 		.orderBy(desc(mcpGrant.id))
 		.all()
 		.map((row) => ({
@@ -405,13 +405,20 @@ function hostOf(uri: string): string {
 	}
 }
 
-/** Ends a connection: its access token and refresh token stop working at once. */
-export function revokeConnection(deps: Omit<OAuthDeps, 'secret'>, id: number): boolean {
+/**
+ * Ends a connection of one user: its access token and refresh token stop working at once.
+ * False when the connection is unknown, revoked already, or belongs to another user.
+ */
+export function revokeConnection(
+	deps: Omit<OAuthDeps, 'secret'>,
+	id: number,
+	subject: string
+): boolean {
 	const t = deps.clock?.() ?? new Date();
 	const result = deps.db
 		.update(mcpGrant)
 		.set({ revokedAt: iso(t) })
-		.where(and(eq(mcpGrant.id, id), isNull(mcpGrant.revokedAt)))
+		.where(and(eq(mcpGrant.id, id), eq(mcpGrant.subject, subject), isNull(mcpGrant.revokedAt)))
 		.run();
 	return result.changes > 0;
 }

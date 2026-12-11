@@ -233,5 +233,115 @@ export function describeItemServiceContract(name: string, makeService: () => Ite
 				{ name: 'summer', count: 1 }
 			]);
 		});
+
+		describe('variant groups', () => {
+			const sweater = () =>
+				items.create({
+					category: 'tops',
+					section: 'Sweaters and cardigans',
+					name: 'Mock neck sweater',
+					brand: 'Amazon Essentials',
+					model: 'Lightweight Mock Neck',
+					color: 'cream',
+					size: 'XXL',
+					status: 'love'
+				});
+
+			it('a new item is alone in its own group', async () => {
+				const item = await sweater();
+				expect(item.groupId).toBe(item.id);
+				expect(item.model).toBe('Lightweight Mock Neck');
+				expect(item.variants).toEqual([]);
+			});
+
+			it('addVariant copies the group fields and keeps its own fields', async () => {
+				const base = await sweater();
+				const pink = await items.addVariant(base.id, { color: 'pink', size: 'XL' });
+				expect(pink).toMatchObject({
+					groupId: base.groupId,
+					category: 'tops',
+					section: 'Sweaters and cardigans',
+					name: 'Mock neck sweater',
+					brand: 'Amazon Essentials',
+					model: 'Lightweight Mock Neck',
+					color: 'pink',
+					size: 'XL',
+					status: 'ok'
+				});
+				expect(pink.variants.map((entry) => entry.id)).toEqual([base.id]);
+				const again = await items.get(base.id);
+				expect(again?.variants.map((entry) => entry.id)).toEqual([pink.id]);
+			});
+
+			it('addVariant throws NotFoundError for an unknown base', async () => {
+				await expect(items.addVariant('01JUNKNOWNUNKNOWNUNKNOWN00', {})).rejects.toBeInstanceOf(
+					NotFoundError
+				);
+			});
+
+			it('a change to a group field changes every variant', async () => {
+				const base = await sweater();
+				const black = await items.addVariant(base.id, { color: 'black', size: 'XL' });
+				await items.update(black.id, { name: 'Mock neck', size: 'L', brand: null });
+				const after = await items.get(base.id);
+				expect(after).toMatchObject({ name: 'Mock neck', brand: null, size: 'XXL' });
+				expect((await items.get(black.id))?.size).toBe('L');
+			});
+
+			it('joinGroup moves an item and gives it the group fields', async () => {
+				const base = await sweater();
+				const loose = await items.create({
+					category: 'tops',
+					section: 'Long sleeves and turtlenecks',
+					name: 'Black mock neck',
+					color: 'black',
+					size: 'XL',
+					tags: ['work']
+				});
+				const joined = await items.joinGroup(loose.id, base.id);
+				expect(joined).toMatchObject({
+					groupId: base.groupId,
+					section: 'Sweaters and cardigans',
+					name: 'Mock neck sweater',
+					brand: 'Amazon Essentials',
+					color: 'black',
+					size: 'XL',
+					tags: ['work']
+				});
+				await expect(items.joinGroup(base.id, base.id)).rejects.toBeInstanceOf(ValidationError);
+			});
+
+			it('leaveGroup makes an item its own base item', async () => {
+				const base = await sweater();
+				const pink = await items.addVariant(base.id, { color: 'pink' });
+				const left = await items.leaveGroup(base.id);
+				expect(left.groupId).not.toBe(pink.groupId);
+				expect(left.variants).toEqual([]);
+				expect(left.name).toBe('Mock neck sweater');
+				expect((await items.get(pink.id))?.variants).toEqual([]);
+				const alone = await items.leaveGroup(base.id);
+				expect(alone.groupId).toBe(left.groupId);
+			});
+
+			it('searchGroups returns groups with only the matching variants', async () => {
+				const base = await sweater();
+				await items.addVariant(base.id, { color: 'black', size: 'XL' });
+				await items.addVariant(base.id, { color: 'black', size: 'XXL' });
+				await leggings();
+				const all = await items.searchGroups({ category: 'tops' });
+				expect(all).toHaveLength(1);
+				expect(all[0]).toMatchObject({ groupId: base.groupId, name: 'Mock neck sweater' });
+				expect(all[0].variants.map((entry) => [entry.color, entry.size])).toEqual([
+					['black', 'XL'],
+					['black', 'XXL'],
+					['cream', 'XXL']
+				]);
+				const black = await items.searchGroups({ color: 'black', size: 'xl' });
+				expect(black[0].variants.map((entry) => entry.size)).toEqual(['XL']);
+				expect(await items.countGroups()).toBe(2);
+				expect(await items.countGroups({ text: 'mock neck' })).toBe(1);
+				expect(await items.searchGroups({ limit: 1, offset: 1 })).toHaveLength(1);
+			});
+		});
 	});
 }

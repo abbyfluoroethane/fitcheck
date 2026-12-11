@@ -4,10 +4,12 @@ import { addTag, formatDate, itemFacts, newOption, shownPhoto, tagHints } from '
 
 const item: Item = {
 	id: '01',
+	groupId: '01',
 	category: 'tops',
 	section: 'T-shirts',
 	name: 'White tee',
 	brand: null,
+	model: null,
 	color: 'white',
 	colorSecondary: null,
 	size: 'M',
@@ -28,6 +30,7 @@ const photo = (id: string, isPrimary = false): Photo => ({
 	id,
 	itemId: '01',
 	isPrimary,
+	hasCutout: false,
 	createdAt: '2024-03-04T00:00:00Z'
 });
 

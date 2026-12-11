@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { schema } from './db';
-import { createItemService } from './items';
+import { NotFoundError } from './errors';
+import { adoptUnowned, createItemService } from './items';
 import { createTestDb } from './testing/db';
 import { describeItemServiceContract } from './testing/item-service.contract';
 
-describeItemServiceContract('sqlite', () => createItemService(createTestDb()));
+describeItemServiceContract('sqlite', () => createItemService(createTestDb(), 'owner-a'));
 
 function setup() {
 	const db = createTestDb();
-	return { db, items: createItemService(db) };
+	return { db, items: createItemService(db, 'owner-a') };
 }
 
 describe('item service on SQLite', () => {
@@ -104,6 +105,7 @@ describe('item service on SQLite', () => {
 			id: 'P4',
 			itemId: made.id,
 			isPrimary: true,
+			hasCutout: false,
 			createdAt: '2026-01-04T00:00:00.000Z'
 		});
 	});
@@ -176,6 +178,8 @@ describe('item service on SQLite', () => {
 			.values(
 				ids.map((id) => ({
 					id,
+					ownerId: 'owner-a',
+					groupId: id,
 					category: 'tops' as const,
 					section: 'T-shirts',
 					name: id,
@@ -255,5 +259,58 @@ describe('quantity, unit and field hints', () => {
 			sizes: ['L', 'M'],
 			fits: ['Boxy']
 		});
+	});
+
+	it('a user sees only their own items, tags and photos', async () => {
+		const db = createTestDb();
+		const a = createItemService(db, 'owner-a');
+		const b = createItemService(db, 'owner-b');
+		const mine = await a.create({
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'Tee A',
+			tags: ['work']
+		});
+		const theirs = await b.create({
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'Tee B',
+			tags: ['work']
+		});
+		expect((await a.search()).map((entry) => entry.id)).toEqual([mine.id]);
+		expect(await a.get(theirs.id)).toBeNull();
+		expect(await a.getMany([mine.id, theirs.id])).toHaveLength(1);
+		await expect(a.update(theirs.id, { name: 'Taken' })).rejects.toBeInstanceOf(NotFoundError);
+		await expect(a.archive(theirs.id)).rejects.toBeInstanceOf(NotFoundError);
+		await expect(a.joinGroup(mine.id, theirs.id)).rejects.toBeInstanceOf(NotFoundError);
+		await expect(a.addVariant(theirs.id, {})).rejects.toBeInstanceOf(NotFoundError);
+		expect(await a.listTags()).toEqual([{ name: 'work', count: 1 }]);
+		expect((await a.listSections())[0].count).toBe(1);
+		// Each user has their own tag rows. Removing A's tag keeps B's.
+		await a.update(mine.id, { tags: [] });
+		expect(await b.listTags()).toEqual([{ name: 'work', count: 1 }]);
+	});
+
+	it('adoptUnowned gives items with no owner to a user and merges their tags', async () => {
+		const db = createTestDb();
+		const now = '2026-01-01T00:00:00.000Z';
+		db.insert(schema.item)
+			.values({
+				id: 'OLD1',
+				groupId: 'OLD1',
+				category: 'tops',
+				section: 'T-shirts',
+				name: 'Old',
+				createdAt: now,
+				updatedAt: now
+			})
+			.run();
+		const [oldTag] = db.insert(schema.tag).values({ name: 'work' }).returning().all();
+		db.insert(schema.itemTag).values({ itemId: 'OLD1', tagId: oldTag.id }).run();
+		const a = createItemService(db, 'owner-a');
+		await a.create({ category: 'tops', section: 'T-shirts', name: 'New', tags: ['work'] });
+		expect(adoptUnowned(db, 'owner-a')).toBe(1);
+		expect(await a.listTags()).toEqual([{ name: 'work', count: 2 }]);
+		expect(adoptUnowned(db, 'owner-a')).toBe(0);
 	});
 });

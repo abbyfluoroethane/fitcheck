@@ -15,6 +15,7 @@ export const SETTING_KEYS = [
 	'OIDC_CLIENT_ID',
 	'OIDC_CLIENT_SECRET',
 	'OIDC_ALLOWED_SUBS',
+	'OIDC_ALLOW_ANY_USER',
 	'SESSION_SECRET',
 	'MCP_API_TOKEN'
 ] as const;
@@ -44,6 +45,13 @@ export interface BaseEnv {
 	devAuthBypass: boolean;
 	/** SETUP_TOKEN. Null when not set: the server then makes a new token at each start. */
 	setupToken: string | null;
+	/**
+	 * REMBG_URL: base URL of a rembg server, for example http://rembg:7000. Null when not set:
+	 * photos then keep their background.
+	 */
+	rembgUrl: string | null;
+	/** REMBG_MODEL: the rembg model name. Null: DEFAULT_REMBG_MODEL (photos/background.ts). */
+	rembgModel: string | null;
 }
 
 /** The effective config: the base env, then each setting from its env var or the database. */
@@ -55,9 +63,15 @@ export interface Env extends BaseEnv {
 		issuer: string | null;
 		clientId: string | null;
 		clientSecret: string | null;
-		/** Pocket ID user ids (the `sub` claim) that can use the app. */
+		/**
+		 * Pocket ID user ids (the `sub` claim) of the admins. Admins can always sign in, and only
+		 * admins can change the settings. The first one also owns the items from before multi-user support.
+		 */
 		allowedSubs: string[];
-		/** OIDC_ALLOW_ANY_USER=1. Without it, an empty allowedSubs list lets nobody in. */
+		/**
+		 * OIDC_ALLOW_ANY_USER=1: every Pocket ID user can sign in and gets their own wardrobe.
+		 * Without it, only the admins can sign in.
+		 */
 		allowAnyUser: boolean;
 	};
 	mcp: {
@@ -116,13 +130,19 @@ export function readBaseEnv(source: NodeJS.ProcessEnv = process.env): BaseEnv {
 			`SETUP_TOKEN must have at least ${MIN_SETUP_TOKEN_LENGTH} characters. Or remove it, and the server makes one.`
 		);
 	}
+	const rembgUrl = text(source, 'REMBG_URL');
+	if (rembgUrl && !/^https?:\/\//.test(rembgUrl)) {
+		throw new Error(`REMBG_URL must start with http:// or https://. It is ${rembgUrl}`);
+	}
 	return {
 		databasePath: path.resolve(text(source, 'DATABASE_PATH') ?? 'data/fitcheck.db'),
 		photosDir: path.resolve(text(source, 'PHOTOS_DIR') ?? 'data/photos'),
 		migrationsDir: path.resolve(text(source, 'MIGRATIONS_DIR') ?? 'drizzle'),
 		origin,
 		devAuthBypass,
-		setupToken
+		setupToken,
+		rembgUrl: rembgUrl ? stripSlash(rembgUrl) : null,
+		rembgModel: text(source, 'REMBG_MODEL')
 	};
 }
 

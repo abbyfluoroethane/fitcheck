@@ -11,6 +11,7 @@
 		alt = '',
 		variant = 'thumb',
 		loading = 'lazy',
+		version,
 		class: className
 	}: {
 		photoId: string | null;
@@ -19,6 +20,8 @@
 		alt?: string;
 		variant?: PhotoVariant;
 		loading?: 'lazy' | 'eager';
+		/** Added to the address, so the browser loads a copy that changed. */
+		version?: number;
 		class?: string;
 	} = $props();
 </script>
@@ -29,7 +32,12 @@
 	class={cn('overflow-hidden rounded-lg border bg-muted', className)}
 >
 	{#if photoId}
-		<img src={photoUrl(photoId, variant)} {alt} {loading} class="size-full object-cover" />
+		<img
+			src={photoUrl(photoId, variant) + (version ? `?v=${version}` : '')}
+			{alt}
+			{loading}
+			class="size-full object-cover"
+		/>
 	{:else}
 		<PhotoPlaceholder {category} />
 	{/if}

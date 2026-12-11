@@ -42,7 +42,7 @@ export interface LoginRowsInput {
 export function loginRows(input: LoginRowsInput): SettingRow[] {
 	const owner =
 		input.ownerName ??
-		(input.allowedSubs.saved ? (input.allowedSubs.value ?? 'Saved') : 'No owner');
+		(input.allowedSubs.saved ? (input.allowedSubs.value ?? 'Saved') : 'No admin');
 	return [
 		// ORIGIN comes from the env or its default. The server reads it at start.
 		{ id: 'origin', label: 'Public URL', value: input.origin, source: 'env', step: 'origin' },
@@ -62,7 +62,7 @@ export function loginRows(input: LoginRowsInput): SettingRow[] {
 		},
 		{
 			id: 'owner',
-			label: 'Owner',
+			label: 'Admins',
 			value: owner,
 			source: input.allowedSubs.source,
 			step: 'owner'

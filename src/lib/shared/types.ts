@@ -56,6 +56,8 @@ export interface Photo {
 	id: string;
 	itemId: string;
 	isPrimary: boolean;
+	/** True when the background was removed. The thumb and mcp copies then show the cutout. */
+	hasCutout: boolean;
 	/** ISO 8601 UTC datetime. */
 	createdAt: string;
 }
@@ -64,11 +66,19 @@ export interface Photo {
 export interface Item {
 	/** ULID. */
 	id: string;
+	/**
+	 * The variant group. Items with the same groupId are variants of one base item. They share
+	 * GROUP_FIELDS and have their own color, size, fit, status, photos and the rest. An item that
+	 * is alone has its own id here.
+	 */
+	groupId: string;
 	category: Category;
 	/** Free text. The default sections are in src/lib/shared/sections.ts. */
 	section: string;
 	name: string;
 	brand: string | null;
+	/** The model or product line, for example "724" or "Polley". */
+	model: string | null;
 	/** Main color: a key of COLORS (src/lib/shared/colors.ts). Empty string when not set yet. */
 	color: string;
 	/** A key of COLORS, or null. */
@@ -99,6 +109,27 @@ export interface Item {
 /** An item with all of its photos. The primary photo is first, then oldest first. */
 export interface ItemDetail extends Item {
 	photos: Photo[];
+	/**
+	 * The other variants in the group of the item, archived ones too, in group order (see
+	 * ItemGroup). Empty when the item is alone.
+	 */
+	variants: Item[];
+}
+
+/** The fields that all variants of a group share. A change to one changes all of them. */
+export const GROUP_FIELDS = ['category', 'section', 'name', 'brand', 'model'] as const;
+export type GroupField = (typeof GROUP_FIELDS)[number];
+
+/** A base item and the variants that matched a search. */
+export interface ItemGroup {
+	groupId: string;
+	category: Category;
+	section: string;
+	name: string;
+	brand: string | null;
+	model: string | null;
+	/** The matching variants: color A to Z, then size, then id. At least one. */
+	variants: Item[];
 }
 
 /** The count of items in one section. Archived items do not count. */
@@ -177,6 +208,7 @@ export const itemCreateSchema = z.object({
 	section: trimmed.min(1).max(80),
 	name: trimmed.min(1).max(200),
 	brand: optionalText(120),
+	model: optionalText(120),
 	color: mainColor.default(''),
 	colorSecondary: secondColor,
 	size: optionalText(40),
@@ -207,6 +239,7 @@ export const itemUpdateSchema = z.object({
 	section: trimmed.min(1).max(80).optional(),
 	name: trimmed.min(1).max(200).optional(),
 	brand: optionalText(120),
+	model: optionalText(120),
 	color: mainColor.optional(),
 	colorSecondary: secondColor,
 	size: optionalText(40),
@@ -224,13 +257,27 @@ export const itemUpdateSchema = z.object({
 export type ItemUpdate = z.input<typeof itemUpdateSchema>;
 export type ItemUpdateParsed = z.output<typeof itemUpdateSchema>;
 
+/**
+ * Input for ItemService.addVariant: the fields of a variant. The group fields (GROUP_FIELDS)
+ * come from the base item.
+ */
+export const variantCreateSchema = itemCreateSchema.omit({
+	category: true,
+	section: true,
+	name: true,
+	brand: true,
+	model: true
+});
+export type VariantCreate = z.input<typeof variantCreateSchema>;
+
 export const DEFAULT_SEARCH_LIMIT = 50;
 export const MAX_SEARCH_LIMIT = 500;
 
 /**
  * Filters for ItemService.search. All filters combine with AND. Text matches ignore case.
  *
- * - text: matches a part of name, brand, section, color, colorSecondary, fit, notes or a tag name.
+ * - text: matches a part of name, brand, model, section, color, colorSecondary, size, fit, notes or
+ *   a tag name.
  * - section: exact match, ignore case.
  * - color: a palette color. Matches color or colorSecondary.
  * - tag: exact tag name.
@@ -241,6 +288,8 @@ export const itemFiltersSchema = z.object({
 	category: categorySchema.optional(),
 	section: trimmed.max(80).optional(),
 	color: trimmed.max(60).optional(),
+	/** Exact size, ignore case. */
+	size: trimmed.max(40).optional(),
 	tag: tagNameSchema.optional(),
 	status: statusSchema.optional(),
 	includeArchived: z.boolean().default(false),
