@@ -76,6 +76,20 @@ describe('stored settings', () => {
 		expect(env.oidc.clientId).toBe('stored-id');
 	});
 
+	it('reads OIDC_ALLOW_ANY_USER from the env or the database', () => {
+		expect(readEnv({}, { OIDC_ALLOW_ANY_USER: '1' }).oidc.allowAnyUser).toBe(true);
+		expect(readEnv({}, { OIDC_ALLOW_ANY_USER: '0' }).oidc.allowAnyUser).toBe(false);
+		expect(
+			readEnv({ OIDC_ALLOW_ANY_USER: '0' }, { OIDC_ALLOW_ANY_USER: '1' }).oidc.allowAnyUser
+		).toBe(false);
+	});
+
+	it('reads REMBG_URL and refuses an address that is not http', () => {
+		expect(readBaseEnv({ REMBG_URL: 'http://rembg:7000/' }).rembgUrl).toBe('http://rembg:7000');
+		expect(readBaseEnv({}).rembgUrl).toBeNull();
+		expect(() => readBaseEnv({ REMBG_URL: 'rembg:7000' })).toThrow(/REMBG_URL/);
+	});
+
 	it('treats an empty env var as not set', () => {
 		expect(readEnv({ OIDC_ISSUER: '  ' }, stored).oidc.issuer).toBe('https://stored.example.com');
 	});
@@ -86,6 +100,7 @@ describe('stored settings', () => {
 			OIDC_CLIENT_ID: 'stored',
 			OIDC_CLIENT_SECRET: 'default',
 			OIDC_ALLOWED_SUBS: 'stored',
+			OIDC_ALLOW_ANY_USER: 'default',
 			SESSION_SECRET: 'stored',
 			MCP_API_TOKEN: 'default'
 		});

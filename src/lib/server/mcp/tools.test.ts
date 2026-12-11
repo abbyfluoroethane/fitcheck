@@ -83,23 +83,29 @@ describe('search_items', () => {
 		expect(result.content).toHaveLength(1);
 		const body = firstJson(result);
 		expect(body).toEqual({
-			total: 1,
+			total_groups: 1,
 			returned: 1,
-			items: [
+			groups: [
 				{
-					id: shirt.id,
+					group_id: shirt.groupId,
 					category: 'tops',
 					section: 'T-shirts',
 					name: 'Black tee',
-					color: 'black',
-					color_secondary: null,
 					brand: 'Uniqlo',
-					size: null,
-					quantity: 1,
-					unit: 'each',
-					status: 'ok',
-					tags: ['basic'],
-					has_photo: true
+					model: null,
+					variants: [
+						{
+							id: shirt.id,
+							color: 'black',
+							color_secondary: null,
+							size: null,
+							quantity: 1,
+							unit: 'each',
+							status: 'ok',
+							tags: ['basic'],
+							has_photo: true
+						}
+					]
 				}
 			]
 		});
@@ -115,9 +121,9 @@ describe('search_items', () => {
 	it('gives the full total when limit cuts the list', async () => {
 		for (const name of ['A', 'B', 'C', 'D']) await make({ name });
 		const body = firstJson(await call('search_items', { limit: 2 }));
-		expect(body.total).toBe(4);
+		expect(body.total_groups).toBe(4);
 		expect(body.returned).toBe(2);
-		expect(body.items).toHaveLength(2);
+		expect(body.groups).toHaveLength(2);
 	});
 
 	it('shows archived items only with include_archived, marked as archived', async () => {
@@ -125,21 +131,34 @@ describe('search_items', () => {
 		await make({ name: 'New tee' });
 		await services.items.archive(old.id);
 
+		type Group = { name: string; variants: { archived?: boolean }[] };
 		const plain = firstJson(await call('search_items'));
-		expect((plain.items as { name: string }[]).map((row) => row.name)).toEqual(['New tee']);
-		expect(plain.items as object[]).not.toContainEqual(expect.objectContaining({ archived: true }));
+		expect((plain.groups as Group[]).map((row) => row.name)).toEqual(['New tee']);
+		expect((plain.groups as Group[])[0].variants[0]).not.toHaveProperty('archived');
 
 		const all = firstJson(await call('search_items', { include_archived: true }));
-		const rows = all.items as { name: string; archived?: boolean }[];
-		expect(rows.find((row) => row.name === 'Old tee')?.archived).toBe(true);
-		expect(rows.find((row) => row.name === 'New tee')).not.toHaveProperty('archived');
+		const rows = all.groups as Group[];
+		expect(rows.find((row) => row.name === 'Old tee')?.variants[0].archived).toBe(true);
+		expect(rows.find((row) => row.name === 'New tee')?.variants[0]).not.toHaveProperty('archived');
 	});
 
 	it('finds by text and tag', async () => {
 		await make({ name: 'Linen shirt', tags: ['summer'] });
 		await make({ name: 'Wool sweater', tags: ['winter'] });
-		expect(firstJson(await call('search_items', { text: 'linen' })).total).toBe(1);
-		expect(firstJson(await call('search_items', { tag: 'winter' })).total).toBe(1);
+		expect(firstJson(await call('search_items', { text: 'linen' })).total_groups).toBe(1);
+		expect(firstJson(await call('search_items', { tag: 'winter' })).total_groups).toBe(1);
+	});
+
+	it('nests variants of one item in one group, filtered by size', async () => {
+		const base = await make({ name: 'Mock neck sweater', color: 'cream', size: 'XXL' });
+		await services.items.addVariant(base.id, { color: 'black', size: 'XL' });
+		await services.items.addVariant(base.id, { color: 'black', size: 'XXL' });
+		type Group = { variants: { color: string; size: string }[] };
+		const all = firstJson(await call('search_items'));
+		expect(all.total_groups).toBe(1);
+		expect((all.groups as Group[])[0].variants).toHaveLength(3);
+		const xl = firstJson(await call('search_items', { size: 'xl' }));
+		expect((xl.groups as Group[])[0].variants.map((row) => row.size)).toEqual(['XL']);
 	});
 });
 
@@ -212,7 +231,7 @@ describe('contact_sheet', () => {
 		await make({ name: 'Blue tee', color: 'blue' }, true);
 		const result = await call('contact_sheet', { color: 'red' });
 		expectJpegBlock(result.content[0]);
-		expect(texts(result)[0]).toContain(`1. Red tee (${a.id})`);
+		expect(texts(result)[0]).toContain(`1. Red tee (red) (${a.id})`);
 		expect(texts(result)[0]).not.toContain('Blue tee');
 	});
 
@@ -228,7 +247,7 @@ describe('contact_sheet', () => {
 	it('uses ids when both ids and filters are given', async () => {
 		const a = await make({ name: 'Red tee', color: 'red' });
 		const result = await call('contact_sheet', { ids: [a.id], color: 'blue' });
-		expect(texts(result)[0]).toContain(`1. Red tee (${a.id})`);
+		expect(texts(result)[0]).toContain(`1. Red tee (red) (${a.id})`);
 	});
 
 	it('returns plain text, not an error, when the filters match nothing', async () => {
@@ -369,7 +388,7 @@ describe('list_sections', () => {
 
 describe('errors that are not service errors', () => {
 	it('give a general message and no details', async () => {
-		services.items.search = () => Promise.reject(new Error('disk on fire at /secret/path'));
+		services.items.searchGroups = () => Promise.reject(new Error('disk on fire at /secret/path'));
 		const original = console.error;
 		console.error = () => {};
 		try {
@@ -379,5 +398,86 @@ describe('errors that are not service errors', () => {
 		} finally {
 			console.error = original;
 		}
+	});
+});
+
+describe('variant tools', () => {
+	it('add_variant makes a variant with the group fields of the base', async () => {
+		const base = await make({
+			name: 'Mock neck sweater',
+			brand: 'Amazon Essentials',
+			color: 'cream'
+		});
+		const result = await call('add_variant', { base_id: base.id, color: 'pink', size: 'XL' });
+		expect(result.isError).toBeFalsy();
+		expect(firstJson(result)).toMatchObject({
+			group_id: base.groupId,
+			name: 'Mock neck sweater',
+			brand: 'Amazon Essentials',
+			color: 'pink',
+			size: 'XL',
+			other_variants: [expect.objectContaining({ id: base.id, color: 'cream' })]
+		});
+	});
+
+	it('join_group and leave_group move an item in and out of a group', async () => {
+		const base = await make({ name: 'Mock neck sweater', color: 'cream' });
+		const loose = await make({ name: 'Black mock neck', color: 'black' });
+		const joined = firstJson(await call('join_group', { id: loose.id, target_id: base.id }));
+		expect(joined).toMatchObject({
+			group_id: base.groupId,
+			name: 'Mock neck sweater',
+			color: 'black'
+		});
+		const left = firstJson(await call('leave_group', { id: loose.id }));
+		expect(left.group_id).not.toBe(base.groupId);
+		expect(left.other_variants).toEqual([]);
+	});
+
+	it('join_group gives isError for an unknown id', async () => {
+		const base = await make({ name: 'Tee' });
+		const result = await call('join_group', { id: 'NOPE', target_id: base.id });
+		expect(result.isError).toBe(true);
+		expect(texts(result)[0]).toMatch(/search_items/);
+	});
+});
+
+describe('add_item_photo_from_url', () => {
+	it('adds the photo and returns the item with the image', async () => {
+		const item = await make({ name: 'Work boots' });
+		const result = await call('add_item_photo_from_url', {
+			id: item.id,
+			url: 'https://shop.example.com/boots.jpg'
+		});
+		expect(result.isError).toBeFalsy();
+		expect(services.fetchedUrls).toEqual(['https://shop.example.com/boots.jpg']);
+		expect(firstJson(result)).toMatchObject({
+			id: item.id,
+			photo_count: 1,
+			background_removed: false
+		});
+		expectJpegBlock(images(result)[0]);
+	});
+
+	it('removes the background when the server can', async () => {
+		services = createFakeServices({ backgroundRemover: true });
+		const transport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
+			fetch: (url, init) => handleMcpRequest(new Request(url, init), services)
+		});
+		await client.close();
+		client = new Client({ name: 'test', version: '1' });
+		await client.connect(transport);
+		const item = await make({ name: 'Polley' });
+		const result = await call('add_item_photo_from_url', {
+			id: item.id,
+			url: 'https://shop.example.com/polley.jpg'
+		});
+		expect(firstJson(result).background_removed).toBe(true);
+	});
+
+	it('refuses an address that is not a URL', async () => {
+		const item = await make({ name: 'Work boots' });
+		const result = await call('add_item_photo_from_url', { id: item.id, url: 'not a url' });
+		expect(result.isError).toBe(true);
 	});
 });

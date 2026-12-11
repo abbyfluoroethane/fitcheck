@@ -2,11 +2,16 @@
 
 import { error, fail } from '@sveltejs/kit';
 import { NotFoundError } from '#lib/server/errors.ts';
-import { getServices } from '#lib/server/services.ts';
+import { servicesOf } from '#lib/server/services.ts';
 import {
 	addPhoto,
+	addVariant,
 	archiveItem,
+	joinGroup,
+	leaveGroup,
 	removePhoto,
+	removePhotoBackground,
+	restorePhotoBackground,
 	saveItem,
 	setPrimaryPhoto,
 	unarchiveItem,
@@ -18,15 +23,20 @@ import { CATEGORY_LABELS } from '#lib/shared/types.ts';
 import type { PageMeta } from '#lib/shell/nav.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params, url }) => {
-	const { items } = getServices();
+export const load: PageServerLoad = async ({ params, url, locals }) => {
+	const { items, photos } = servicesOf(locals.user);
 	const item = await items.get(params.id);
 	if (!item) error(404, 'No item with this id');
-	const [categorySections, tags, fieldValues] = await Promise.all([
+	const [categorySections, tags, fieldValues, sameSection] = await Promise.all([
 		items.listSections(),
 		items.listTags(),
-		items.listFieldValues()
+		items.listFieldValues(),
+		// The items that this one can join: same category, not in its group already.
+		items.searchGroups({ category: item.category, limit: 200 })
 	]);
+	const joinTargets = sameSection
+		.filter((group) => group.groupId !== item.groupId)
+		.map((group) => ({ id: group.variants[0].id, name: group.name, section: group.section }));
 	const meta: PageMeta = {
 		title: item.name,
 		crumbs: [
@@ -41,6 +51,8 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		categorySections,
 		tags,
 		fieldValues,
+		joinTargets,
+		canRemoveBackground: photos.canRemoveBackground(),
 		photoError: url.searchParams.get('photoError') === '1'
 	};
 };
@@ -61,22 +73,57 @@ async function respond(action: string, run: () => Promise<ItemActionResult>) {
 }
 
 export const actions: Actions = {
-	save: async ({ params, request }) => {
+	save: async ({ params, request, locals }) => {
 		const data = await request.formData();
-		return respond('save', () => saveItem(getServices(), params.id, data));
+		return respond('save', () => saveItem(servicesOf(locals.user), params.id, data));
 	},
-	addPhoto: async ({ params, request }) => {
+	addPhoto: async ({ params, request, locals }) => {
 		const data = await request.formData();
-		return respond('addPhoto', () => addPhoto(getServices(), params.id, data));
+		return respond('addPhoto', () => addPhoto(servicesOf(locals.user), params.id, data));
 	},
-	setPrimary: async ({ params, request }) => {
+	setPrimary: async ({ params, request, locals }) => {
 		const data = await request.formData();
-		return respond('setPrimary', () => setPrimaryPhoto(getServices(), params.id, data));
+		return respond('setPrimary', () => setPrimaryPhoto(servicesOf(locals.user), params.id, data));
 	},
-	removePhoto: async ({ params, request }) => {
+	removePhoto: async ({ params, request, locals }) => {
 		const data = await request.formData();
-		return respond('removePhoto', () => removePhoto(getServices(), params.id, data));
+		return respond('removePhoto', () => removePhoto(servicesOf(locals.user), params.id, data));
 	},
-	archive: ({ params }) => respond('archive', () => archiveItem(getServices(), params.id)),
-	unarchive: ({ params }) => respond('unarchive', () => unarchiveItem(getServices(), params.id))
+	addVariant: async ({ params, request, locals }) => {
+		const data = await request.formData();
+		const result = await addVariant(servicesOf(locals.user), params.id, data).catch((e) => {
+			if (e instanceof NotFoundError) error(404, 'No item with this id');
+			throw e;
+		});
+		if (!result.ok) {
+			return fail(400, {
+				action: 'addVariant',
+				issues: issuesToMap(result.issues),
+				values: result.values
+			});
+		}
+		return { action: 'addVariant', ok: true as const, id: result.item?.id ?? null };
+	},
+	leaveGroup: ({ params, locals }) =>
+		respond('leaveGroup', () => leaveGroup(servicesOf(locals.user), params.id)),
+	joinGroup: async ({ params, request, locals }) => {
+		const data = await request.formData();
+		return respond('joinGroup', () => joinGroup(servicesOf(locals.user), params.id, data));
+	},
+	removeBackground: async ({ params, request, locals }) => {
+		const data = await request.formData();
+		return respond('removeBackground', () =>
+			removePhotoBackground(servicesOf(locals.user), params.id, data)
+		);
+	},
+	restoreBackground: async ({ params, request, locals }) => {
+		const data = await request.formData();
+		return respond('restoreBackground', () =>
+			restorePhotoBackground(servicesOf(locals.user), params.id, data)
+		);
+	},
+	archive: ({ params, locals }) =>
+		respond('archive', () => archiveItem(servicesOf(locals.user), params.id)),
+	unarchive: ({ params, locals }) =>
+		respond('unarchive', () => unarchiveItem(servicesOf(locals.user), params.id))
 };

@@ -4,7 +4,7 @@ This document gives the auth design of the `/mcp` endpoint and the setup steps.
 
 ## Decision
 
-fitcheck is its own OAuth authorization server for MCP clients, and the resource server of `/mcp`. Pocket ID stays the login of the web UI: the owner signs in with Pocket ID, then approves the client on a fitcheck page. This is the same design as OPAL.
+fitcheck is its own OAuth authorization server for MCP clients, and the resource server of `/mcp`. Pocket ID stays the login of the web UI: the user signs in with Pocket ID, then approves the client on a fitcheck page. The connection sees only that user's closet. This is the same design as OPAL.
 
 `/mcp` accepts a request in three cases:
 
@@ -54,7 +54,7 @@ Access tokens start with `fc_`, so a leaked token is easy to recognize.
 - Public clients only: `token_endpoint_auth_method` is `none`. PKCE with `S256` is required.
 - A redirect URI must use `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]` (Claude Code's local listener). No fragment, no user info.
 - A bad client id or a redirect URI that is not registered shows an error on fitcheck and never redirects. Other problems go back to the client's redirect URI with an `error`.
-- `/oauth/register` and `/oauth/token` are public paths. `/oauth/authorize` needs the owner's session.
+- `/oauth/register` and `/oauth/token` are public paths. `/oauth/authorize` needs a session.
 - SvelteKit's cross-site form check is off, because Claude's servers post the token form with no `Origin` header. `src/lib/server/csrf.ts` runs the same check in `hooks.server.ts`, except on `/oauth/token`. That path reads no cookie, so a forged post gains nothing.
 
 ## Setup

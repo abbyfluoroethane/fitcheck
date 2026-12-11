@@ -14,12 +14,16 @@ export const TOOL_NAMES = [
 	'create_item',
 	'update_item',
 	'archive_item',
-	'list_sections'
+	'list_sections',
+	'add_variant',
+	'join_group',
+	'leave_group',
+	'add_item_photo_from_url'
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
 const category = z.enum(CATEGORIES).describe('Category of the item');
-const status = z.enum(STATUSES).describe('How much Abby likes or wears the item');
+const status = z.enum(STATUSES).describe('How much the user likes or wears the item');
 const id = z.string().min(1).describe('Item id (ULID)');
 const color = z.enum(ALL_COLORS);
 
@@ -28,10 +32,11 @@ export const filterShape = {
 	text: z
 		.string()
 		.optional()
-		.describe('Words to find in name, brand, section, color, fit, notes or tags'),
+		.describe('Words to find in name, brand, model, section, color, size, fit, notes or tags'),
 	category: category.optional(),
 	section: z.string().optional().describe('Section name, for example "Leggings"'),
 	color: color.optional().describe('Matches the main or the secondary color'),
+	size: z.string().optional().describe('Exact size, ignore case, for example "XL"'),
 	tag: z.string().optional().describe('Exact tag name'),
 	status: status.optional(),
 	include_archived: z.boolean().default(false).describe('Also show archived items')
@@ -39,7 +44,7 @@ export const filterShape = {
 
 export const searchItemsShape = {
 	...filterShape,
-	limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(50)
+	limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(50).describe('Most groups to return')
 };
 
 export const getItemShape = { id };
@@ -56,10 +61,8 @@ export const contactSheetShape = {
 	...filterShape
 };
 
-const itemFields = {
-	section: z.string().describe('Section name. Use list_sections to see the sections in use'),
-	name: z.string(),
-	brand: z.string().nullable().optional(),
+/** The fields that a variant has for itself. */
+const variantFields = {
 	color: z
 		.union([color, z.literal('')])
 		.optional()
@@ -88,6 +91,22 @@ const itemFields = {
 	tags: z.array(z.string()).optional().describe('Replaces the full tag list')
 };
 
+/** The fields that all variants of a group share. */
+const groupFields = {
+	section: z.string().describe('Section name. Use list_sections to see the sections in use'),
+	name: z
+		.string()
+		.describe('A short plain name with no color and no brand, for example "Mock neck sweater"'),
+	brand: z.string().nullable().optional(),
+	model: z
+		.string()
+		.nullable()
+		.optional()
+		.describe('Model or product line, for example "724" or "Polley"')
+};
+
+const itemFields = { ...groupFields, ...variantFields };
+
 export const createItemShape = { category, ...itemFields };
 
 export const updateItemShape = {
@@ -99,5 +118,30 @@ export const updateItemShape = {
 };
 
 export const archiveItemShape = { id };
+
+export const addVariantShape = {
+	base_id: id.describe('Id of any item in the group. The new variant joins its group'),
+	...variantFields
+};
+
+export const joinGroupShape = {
+	id: id.describe('The item to move'),
+	target_id: id.describe('Any item of the group to join')
+};
+
+export const leaveGroupShape = { id };
+
+export const addItemPhotoFromUrlShape = {
+	id,
+	url: z.string().url().describe('A public http or https address of an image'),
+	make_primary: z
+		.boolean()
+		.default(false)
+		.describe('Make it the primary photo. The first photo of an item is always primary'),
+	remove_background: z
+		.boolean()
+		.default(true)
+		.describe('Remove the background when the server can. Product photos often need it')
+};
 
 export const listSectionsShape = {};

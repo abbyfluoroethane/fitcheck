@@ -4,7 +4,7 @@
 // Each function takes the env and the settings store, so tests can run it on a test database.
 
 import type { SessionUser } from '../server/auth';
-import { isAllowedSub } from '../server/auth';
+import { isAdmin } from '../server/auth';
 import type { Env } from '../server/env';
 import type { IssuerCheckResult } from '../server/issuer-check';
 import { finishSetup, isSetupComplete } from '../server/setup';
@@ -25,11 +25,14 @@ export type SetupOutcome =
 	/** Stay on the step and show this data. */
 	| { kind: 'data'; data: SetupFormResult };
 
-/** The signed-in owner, or null. With DEV_AUTH_BYPASS=1 this is the dev user. */
+/**
+ * The signed-in admin, or null. With DEV_AUTH_BYPASS=1 this is the dev user. A user who may sign
+ * in only because of OIDC_ALLOW_ANY_USER is not an admin, so they cannot change the settings.
+ */
 export function ownerOf(user: SessionUser | null, env: Env): SessionUser | null {
 	if (!user) return null;
 	if (env.devAuthBypass) return user;
-	return isAllowedSub(user.sub, env.oidc.allowedSubs, env.oidc.allowAnyUser) ? user : null;
+	return isAdmin(user.sub, env) ? user : null;
 }
 
 /** True when the server has all it needs to start a Pocket ID login. */

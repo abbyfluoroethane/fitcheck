@@ -62,6 +62,7 @@ export function itemCreateFromForm(data: FormData): ItemCreate {
 		section: readSection(data),
 		name: formText(data, 'name'),
 		brand: formTextOrNull(data, 'brand'),
+		model: formTextOrNull(data, 'model'),
 		color: formText(data, 'color'),
 		colorSecondary: formTextOrNull(data, 'colorSecondary'),
 		size: formTextOrNull(data, 'size'),
@@ -81,7 +82,7 @@ export function itemCreateFromForm(data: FormData): ItemCreate {
 	return input;
 }
 
-const NULLABLE_FIELDS = ['brand', 'colorSecondary', 'size', 'fit', 'acquiredOn'] as const;
+const NULLABLE_FIELDS = ['brand', 'model', 'colorSecondary', 'size', 'fit', 'acquiredOn'] as const;
 const TEXT_FIELDS = ['name', 'color', 'notes'] as const;
 
 /**
