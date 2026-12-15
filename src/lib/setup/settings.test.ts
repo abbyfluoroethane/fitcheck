@@ -16,11 +16,11 @@ describe('loginRows', () => {
 			['Public URL', 'https://fit.example.com', 'env', 'origin'],
 			['Pocket ID server', 'https://id.example.com', 'env', 'issuer'],
 			['Client ID', 'cid', 'stored', 'client'],
-			['Owner', 'Abby', 'stored', 'owner']
+			['Admins', 'Abby', 'stored', 'owner']
 		]);
 	});
 
-	it('says "Not set" and "No owner" for empty settings', () => {
+	it('says "Not set" and "No admin" for empty settings', () => {
 		const rows = loginRows({
 			origin: 'http://localhost:5173',
 			issuer: unset,
@@ -28,7 +28,7 @@ describe('loginRows', () => {
 			allowedSubs: unset,
 			ownerName: null
 		});
-		expect(rows.map((row) => row.value).slice(1)).toEqual(['Not set', 'Not set', 'No owner']);
+		expect(rows.map((row) => row.value).slice(1)).toEqual(['Not set', 'Not set', 'No admin']);
 	});
 });
 

@@ -1,6 +1,7 @@
 <script lang="ts">
-	// One item in a grid: the 3:4 photo, the name and the section. The whole card is a link to
-	// the item screen. The badge shows only what needs a look: rarely worn, donate, archived. A
+	// One item in a grid: the 3:4 photo, the name, the color and size chips and the section. The
+	// whole card is a link to the item screen. With `variants`, the card stands for a whole
+	// variant group: the chips show every color and size, and a corner badge counts the variants. The badge shows only what needs a look: rarely worn, donate, archived. A
 	// quantity other than 1 each shows in the corner, like "6 pairs".
 	import { ATTENTION_STATUSES } from '../../shared/status';
 	import type { Item } from '../../shared/types';
@@ -10,14 +11,18 @@
 	import { Badge } from '../ui/badge';
 	import ItemPhoto from './item-photo.svelte';
 	import StatusBadge from './status-badge.svelte';
+	import VariantChips from './variant-chips.svelte';
 
 	let {
 		item,
+		variants = [item],
 		showSection = true,
 		showStatus = 'attention',
 		class: className
 	}: {
 		item: Item;
+		/** The variants that the card stands for, `item` included. Default: just `item`. */
+		variants?: Item[];
 		/** Shows the section under the name. Turn it off under a section heading. */
 		showSection?: boolean;
 		/** 'attention' shows the badge for rarely worn and donate only. 'always' shows every status. */
@@ -26,7 +31,8 @@
 	} = $props();
 
 	const archived = $derived(item.archivedAt !== null);
-	const quantity = $derived(quantityText(item.quantity, item.unit));
+	const grouped = $derived(variants.length > 1);
+	const quantity = $derived(grouped ? null : quantityText(item.quantity, item.unit));
 	const statusShown = $derived(
 		showStatus === 'always' ||
 			(showStatus === 'attention' && ATTENTION_STATUSES.includes(item.status))
@@ -48,7 +54,14 @@
 			category={item.category}
 			class="transition-[filter] group-hover/item-card:brightness-95"
 		/>
-		{#if quantity}
+		{#if grouped}
+			<Badge
+				variant="secondary"
+				class="absolute right-1.5 bottom-1.5 bg-background/90 tabular-nums backdrop-blur-sm"
+			>
+				{variants.length} variants
+			</Badge>
+		{:else if quantity}
 			<Badge
 				variant="secondary"
 				class="absolute right-1.5 bottom-1.5 bg-background/90 tabular-nums backdrop-blur-sm"
@@ -68,6 +81,7 @@
 	</div>
 	<div class="grid gap-0.5 px-0.5">
 		<span class="truncate text-sm leading-tight font-medium">{item.name}</span>
+		<VariantChips {variants} class="mt-0.5" />
 		{#if showSection}
 			<span class="truncate text-xs text-muted-foreground">{item.section}</span>
 		{/if}

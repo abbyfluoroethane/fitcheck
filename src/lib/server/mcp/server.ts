@@ -1,6 +1,6 @@
 // The MCP server over Streamable HTTP, in stateless mode: each HTTP request gets a new server
 // and a new transport, and the response is plain JSON (no SSE stream, no session id).
-// One user and short tool calls make sessions unnecessary.
+// Short tool calls make sessions unnecessary. Each request gets the services of its user.
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -10,7 +10,8 @@ import { registerTools } from './tools';
 export const SERVER_INFO = { name: 'fitcheck', version: '0.1.0' } as const;
 
 export const SERVER_INSTRUCTIONS =
-	'fitcheck is the catalog of the clothes that Abby owns. Use search_items or list_sections to find items. ' +
+	'fitcheck is the catalog of the clothes that the signed-in user owns. Use search_items or list_sections to find items. ' +
+	'Items come in groups: a base item (name, brand, model) with variants that differ in color, size and status. ' +
 	'Use get_item to see one item with its photo. Use contact_sheet to see many items in one image.';
 
 /** Makes an MCP server with all tools registered. */

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The optional details of an item: brand, size and fit (comboboxes with the values already in
+	// The optional details of an item: brand, model, size and fit (comboboxes with the values already in
 	// use), the acquired date, tags with hints, and notes. The add form shows them under "More
 	// details". The edit form shows them in place.
 	import type { FieldValues, TagCount } from '../../shared/types';
@@ -16,6 +16,7 @@
 		tagsInUse,
 		issues = {},
 		brand = $bindable(''),
+		model = $bindable(''),
 		size = $bindable(''),
 		fit = $bindable(''),
 		acquiredOn = $bindable(''),
@@ -27,6 +28,7 @@
 		tagsInUse: TagCount[];
 		issues?: Record<string, string>;
 		brand?: string;
+		model?: string;
 		size?: string;
 		fit?: string;
 		acquiredOn?: string;
@@ -53,6 +55,20 @@
 			clearable
 		/>
 		<Field.Error errors={fieldErrors(issues.brand)} />
+	</Field.Field>
+
+	<Field.Field data-invalid={issues.model ? true : undefined}>
+		<Field.Label for={id('model')}>Model</Field.Label>
+		<Input
+			id={id('model')}
+			name="model"
+			bind:value={model}
+			maxlength={120}
+			autocomplete="off"
+			placeholder="For example 724"
+			aria-invalid={issues.model ? true : undefined}
+		/>
+		<Field.Error errors={fieldErrors(issues.model)} />
 	</Field.Field>
 
 	<Field.Field data-invalid={issues.size ? true : undefined}>

@@ -1,6 +1,12 @@
 // The item service. The web UI and the MCP tools call ONLY this service to read and write
 // items. They do not use the database directly.
 //
+// A service belongs to one user (its owner id). Every read and write sees only the items and
+// tags of that user. An id of another user's item acts as an unknown id.
+//
+// Variant groups: items with the same groupId share GROUP_FIELDS. The service keeps those fields
+// equal in a group: update, addVariant and joinGroup write them to every item in the group.
+//
 // Work package A implements createItemService. The interface is frozen: a change to it needs a
 // note in the builder's report.
 
@@ -11,10 +17,14 @@ import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../shared/
 import {
 	CATEGORIES,
 	CATEGORY_LABELS,
+	GROUP_FIELDS,
 	itemCreateSchema,
 	itemFiltersSchema,
 	itemUpdateSchema,
+	variantCreateSchema,
 	type CategorySections,
+	type ItemGroup,
+	type VariantCreate,
 	type Item,
 	type ItemCreate,
 	type ItemDetail,
@@ -26,7 +36,7 @@ import {
 	type FieldValues
 } from '../shared/types';
 import { schema, type Db } from './db';
-import { NotFoundError } from './errors';
+import { NotFoundError, ValidationError } from './errors';
 import { parseOrThrow } from './validate';
 
 export interface ItemService {
@@ -105,6 +115,73 @@ export interface ItemService {
 	 * Values that differ only in case show one time. For the combobox hints of the forms.
 	 */
 	listFieldValues(): Promise<FieldValues>;
+
+	/**
+	 * Finds variant groups. The filters pick the variants. A group shows when at least one of its
+	 * variants matches, with only the variants that match. `limit` and `offset` count groups.
+	 * Order: as search, by the first matching variant of each group.
+	 * Throws ValidationError when the filters are not valid.
+	 */
+	searchGroups(filters?: ItemFilters): Promise<ItemGroup[]>;
+
+	/** Counts the groups that searchGroups finds. Ignores `limit` and `offset`. */
+	countGroups(filters?: ItemFilters): Promise<number>;
+
+	/**
+	 * Makes a new variant in the group of `baseId`. The group fields come from the base item.
+	 * Throws NotFoundError when `baseId` is unknown. Throws ValidationError when the input is
+	 * not valid.
+	 */
+	addVariant(baseId: string, input: VariantCreate): Promise<ItemDetail>;
+
+	/**
+	 * Moves item `id` into the group of item `targetId`. Item `id` takes the group fields of the
+	 * target. Its own fields (color, size, photos, tags and the rest) stay. When `id` was the
+	 * only item in its old group, that group ends. Nothing changes when both are in one group.
+	 * Throws NotFoundError when an id is unknown.
+	 */
+	joinGroup(id: string, targetId: string): Promise<ItemDetail>;
+
+	/**
+	 * Takes an item out of its group. It keeps its fields and becomes a base item of its own.
+	 * Nothing changes when the item is alone. Throws NotFoundError when the id is unknown.
+	 */
+	leaveGroup(id: string): Promise<ItemDetail>;
+}
+
+/**
+ * Gives the items that have no owner yet ('') to `ownerId`, with their tags. The 0005 migration
+ * leaves the owner empty when OIDC_ALLOWED_SUBS comes from an env var. Returns the count of items
+ * that changed.
+ */
+export function adoptUnowned(db: Db, ownerId: string): number {
+	if (!ownerId) return 0;
+	return db.transaction((tx) => {
+		const moved = tx
+			.update(schema.item)
+			.set({ ownerId })
+			.where(eq(schema.item.ownerId, ''))
+			.run().changes;
+		const unownedTags = tx.select().from(schema.tag).where(eq(schema.tag.ownerId, '')).all();
+		for (const row of unownedTags) {
+			const same = tx
+				.select({ id: schema.tag.id })
+				.from(schema.tag)
+				.where(and(eq(schema.tag.ownerId, ownerId), eq(schema.tag.name, row.name)))
+				.get();
+			if (same) {
+				// The owner has this tag already: point the links at it and drop the copy.
+				tx.update(schema.itemTag)
+					.set({ tagId: same.id })
+					.where(eq(schema.itemTag.tagId, row.id))
+					.run();
+				tx.delete(schema.tag).where(eq(schema.tag.id, row.id)).run();
+			} else {
+				tx.update(schema.tag).set({ ownerId }).where(eq(schema.tag.id, row.id)).run();
+			}
+		}
+		return moved;
+	});
 }
 
 /** The different values, A to Z. Values that differ only in case show one time, the first in sort. */
@@ -147,8 +224,8 @@ const categoryRank = sql`case ${item.category} ${sql.join(
 	sql` `
 )} end`;
 
-function filterConditions(filters: ItemFiltersParsed): SQL[] {
-	const conditions: SQL[] = [];
+function filterConditions(ownerId: string, filters: ItemFiltersParsed): SQL[] {
+	const conditions: SQL[] = [eq(item.ownerId, ownerId)];
 	if (!filters.includeArchived) conditions.push(isNull(item.archivedAt));
 	if (filters.category) conditions.push(eq(item.category, filters.category));
 	if (filters.status) conditions.push(eq(item.status, filters.status));
@@ -160,6 +237,9 @@ function filterConditions(filters: ItemFiltersParsed): SQL[] {
 		conditions.push(
 			sql`(${like(item.color, pattern)} or ${like(sql`coalesce(${item.colorSecondary}, '')`, pattern)})`
 		);
+	}
+	if (filters.size) {
+		conditions.push(sql`lower(coalesce(${item.size}, '')) = ${filters.size.toLowerCase()}`);
 	}
 	if (filters.tag) {
 		conditions.push(
@@ -174,7 +254,9 @@ function filterConditions(filters: ItemFiltersParsed): SQL[] {
 			item.color,
 			item.notes,
 			sql`coalesce(${item.brand}, '')`,
+			sql`coalesce(${item.model}, '')`,
 			sql`coalesce(${item.colorSecondary}, '')`,
+			sql`coalesce(${item.size}, '')`,
 			sql`coalesce(${item.fit}, '')`
 		].map((column) => like(column, pattern));
 		parts.push(
@@ -192,6 +274,7 @@ function toPhoto(row: typeof photo.$inferSelect): Photo {
 		id: row.id,
 		itemId: row.itemId,
 		isPrimary: row.isPrimary,
+		hasCutout: row.cutoutPath !== null,
 		createdAt: row.createdAt
 	};
 }
@@ -234,16 +317,38 @@ function hydrate(conn: Conn, rows: ItemRow[]): ItemDetail[] {
 			...row,
 			tags: (tagsByItem.get(row.id) ?? []).sort((a, b) => a.localeCompare(b)),
 			primaryPhotoId: photos.find((entry) => entry.isPrimary)?.id ?? null,
-			photos
+			photos,
+			variants: []
 		};
 	});
 }
 
 /** Drops the photos. For lists, which do not carry them. */
 function toItem(detail: ItemDetail): Item {
-	const { photos, ...rest } = detail;
+	const { photos, variants, ...rest } = detail;
 	void photos;
+	void variants;
 	return rest;
+}
+
+/** Variants in group order: main color A to Z, then size, then id. */
+function compareVariants(a: Item, b: Item): number {
+	return (
+		a.color.localeCompare(b.color) ||
+		(a.size ?? '').localeCompare(b.size ?? '', undefined, { numeric: true }) ||
+		a.id.localeCompare(b.id)
+	);
+}
+
+/** The group fields of a row, for a write to the other items of its group. */
+function groupFieldsOf(row: Pick<ItemRow, (typeof GROUP_FIELDS)[number]>) {
+	return {
+		category: row.category,
+		section: row.section,
+		name: row.name,
+		brand: row.brand,
+		model: row.model
+	};
 }
 
 /** The service methods before they return promises. `better-sqlite3` works in sync mode. */
@@ -265,9 +370,11 @@ function promisify(sync: SyncItemService): ItemService {
 	return wrapped as unknown as ItemService;
 }
 
-/** Makes the item service on a database. */
-export function createItemService(db: Db): ItemService {
+/** Makes the item service of one user on a database. */
+export function createItemService(db: Db, ownerId: string): ItemService {
+	if (!ownerId) throw new Error('An item service needs an owner id.');
 	const newId = monotonicFactory();
+	const mine = eq(item.ownerId, ownerId);
 
 	/** An ISO time that is later than `after`, even in the same millisecond. */
 	const nextTime = (after?: string): string => {
@@ -277,12 +384,61 @@ export function createItemService(db: Db): ItemService {
 	};
 
 	const loadRow = (conn: Conn, id: string): ItemRow | undefined =>
-		conn.select().from(item).where(eq(item.id, id)).get();
+		conn
+			.select()
+			.from(item)
+			.where(and(eq(item.id, id), mine))
+			.get();
+
+	/** The other items of the group of `row`, in group order. */
+	const siblingsOf = (conn: Conn, row: ItemRow): Item[] => {
+		const rows = conn
+			.select()
+			.from(item)
+			.where(and(mine, eq(item.groupId, row.groupId), sql`${item.id} <> ${row.id}`))
+			.all();
+		return hydrate(conn, rows).map(toItem).sort(compareVariants);
+	};
+
+	const withVariants = (conn: Conn, row: ItemRow): ItemDetail => ({
+		...hydrate(conn, [row])[0],
+		variants: siblingsOf(conn, row)
+	});
 
 	const detailOf = (conn: Conn, id: string): ItemDetail => {
 		const row = loadRow(conn, id);
 		if (!row) throw new NotFoundError('item', id);
-		return hydrate(conn, [row])[0];
+		return withVariants(conn, row);
+	};
+
+	/** Writes the group fields of `row` to the other items of its group. */
+	const syncGroup = (tx: Tx, row: ItemRow, stamp: string): void => {
+		tx.update(item)
+			.set({ ...groupFieldsOf(row), updatedAt: stamp })
+			.where(and(mine, eq(item.groupId, row.groupId), sql`${item.id} <> ${row.id}`))
+			.run();
+	};
+
+	/** The group ids of the groups that match, in search order, with limit and offset. */
+	const matchingGroupIds = (parsed: ItemFiltersParsed, paged: boolean): string[] => {
+		const first = db
+			.select({
+				groupId: item.groupId,
+				rank: sql<number>`min(${categoryRank})`.as('rank'),
+				section: sql<string>`min(lower(${item.section}))`.as('section_key'),
+				name: sql<string>`min(lower(${item.name}))`.as('name_key'),
+				firstId: sql<string>`min(${item.id})`.as('first_id')
+			})
+			.from(item)
+			.where(and(...filterConditions(ownerId, parsed)))
+			.groupBy(item.groupId)
+			.as('g');
+		const query = db
+			.select({ groupId: first.groupId })
+			.from(first)
+			.orderBy(sql`rank`, sql`section_key`, sql`name_key`, sql`first_id`);
+		const rows = paged ? query.limit(parsed.limit).offset(parsed.offset).all() : query.all();
+		return rows.map((row) => row.groupId);
 	};
 
 	/** Sets the tag rows of an item and removes tag rows that no item uses. */
@@ -291,16 +447,25 @@ export function createItemService(db: Db): ItemService {
 		const unique = [...new Set(names)];
 		if (unique.length > 0) {
 			tx.insert(tag)
-				.values(unique.map((name) => ({ name })))
+				.values(unique.map((name) => ({ ownerId, name })))
 				.onConflictDoNothing()
 				.run();
-			const ids = tx.select({ id: tag.id }).from(tag).where(inArray(tag.name, unique)).all();
+			const ids = tx
+				.select({ id: tag.id })
+				.from(tag)
+				.where(and(eq(tag.ownerId, ownerId), inArray(tag.name, unique)))
+				.all();
 			tx.insert(itemTag)
 				.values(ids.map((row) => ({ itemId, tagId: row.id })))
 				.run();
 		}
 		tx.delete(tag)
-			.where(notInArray(tag.id, tx.select({ id: itemTag.tagId }).from(itemTag)))
+			.where(
+				and(
+					eq(tag.ownerId, ownerId),
+					notInArray(tag.id, tx.select({ id: itemTag.tagId }).from(itemTag))
+				)
+			)
 			.run();
 	};
 
@@ -308,7 +473,7 @@ export function createItemService(db: Db): ItemService {
 		db.transaction((tx) => {
 			const row = loadRow(tx, id);
 			if (!row) throw new NotFoundError('item', id);
-			if (archive === (row.archivedAt !== null)) return hydrate(tx, [row])[0];
+			if (archive === (row.archivedAt !== null)) return withVariants(tx, row);
 			const stamp = nextTime(row.updatedAt);
 			tx.update(item)
 				.set({ archivedAt: archive ? stamp : null, updatedAt: stamp })
@@ -323,7 +488,7 @@ export function createItemService(db: Db): ItemService {
 			const rows = db
 				.select()
 				.from(item)
-				.where(and(...filterConditions(parsed)))
+				.where(and(...filterConditions(ownerId, parsed)))
 				.orderBy(categoryRank, sql`lower(${item.section})`, sql`lower(${item.name})`, asc(item.id))
 				.limit(parsed.limit)
 				.offset(parsed.offset)
@@ -336,21 +501,27 @@ export function createItemService(db: Db): ItemService {
 			const row = db
 				.select({ total: sql<number>`count(*)` })
 				.from(item)
-				.where(and(...filterConditions(parsed)))
+				.where(and(...filterConditions(ownerId, parsed)))
 				.get();
 			return row?.total ?? 0;
 		},
 
 		get(id) {
 			const row = loadRow(db, id);
-			return row ? hydrate(db, [row])[0] : null;
+			return row ? withVariants(db, row) : null;
 		},
 
 		getMany(ids) {
 			const unique = [...new Set(ids)];
 			const rows: ItemRow[] = [];
 			for (const part of chunks(unique)) {
-				rows.push(...db.select().from(item).where(inArray(item.id, part)).all());
+				rows.push(
+					...db
+						.select()
+						.from(item)
+						.where(and(mine, inArray(item.id, part)))
+						.all()
+				);
 			}
 			const byId = new Map(hydrate(db, rows).map((entry) => [entry.id, toItem(entry)]));
 			return unique.flatMap((id) => byId.get(id) ?? []);
@@ -364,10 +535,13 @@ export function createItemService(db: Db): ItemService {
 				tx.insert(item)
 					.values({
 						id,
+						ownerId,
+						groupId: id,
 						category: data.category,
 						section: canonicalSection(data.category, data.section),
 						name: data.name,
 						brand: data.brand ?? null,
+						model: data.model ?? null,
 						color: data.color,
 						colorSecondary: data.colorSecondary ?? null,
 						size: data.size ?? null,
@@ -405,6 +579,10 @@ export function createItemService(db: Db): ItemService {
 				}
 				changes.updatedAt = nextTime(row.updatedAt);
 				tx.update(item).set(changes).where(eq(item.id, id)).run();
+				if (GROUP_FIELDS.some((field) => fields[field] !== undefined)) {
+					const changed = loadRow(tx, id);
+					if (changed) syncGroup(tx, changed, changes.updatedAt);
+				}
 				if (tags !== undefined) setTags(tx, id, tags);
 				return detailOf(tx, id);
 			});
@@ -426,7 +604,7 @@ export function createItemService(db: Db): ItemService {
 					count: sql<number>`count(*)`
 				})
 				.from(item)
-				.where(isNull(item.archivedAt))
+				.where(and(mine, isNull(item.archivedAt)))
 				.groupBy(item.category, item.section)
 				.all();
 			const result: CategorySections[] = CATEGORIES.map((category) => {
@@ -456,7 +634,7 @@ export function createItemService(db: Db): ItemService {
 				.from(itemTag)
 				.innerJoin(tag, eq(tag.id, itemTag.tagId))
 				.innerJoin(item, eq(item.id, itemTag.itemId))
-				.where(isNull(item.archivedAt))
+				.where(and(mine, isNull(item.archivedAt)))
 				.groupBy(tag.id)
 				.all();
 			return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -466,7 +644,7 @@ export function createItemService(db: Db): ItemService {
 			const rows = db
 				.select({ color: item.color, secondary: item.colorSecondary })
 				.from(item)
-				.where(isNull(item.archivedAt))
+				.where(and(mine, isNull(item.archivedAt)))
 				.all();
 			const seen = new Map<string, string>();
 			for (const value of rows.flatMap((row) => [row.color, row.secondary ?? ''])) {
@@ -483,13 +661,122 @@ export function createItemService(db: Db): ItemService {
 			const rows = db
 				.select({ brand: item.brand, size: item.size, fit: item.fit })
 				.from(item)
-				.where(isNull(item.archivedAt))
+				.where(and(mine, isNull(item.archivedAt)))
 				.all();
 			return {
 				brands: distinctValues(rows.map((row) => row.brand)),
 				sizes: distinctValues(rows.map((row) => row.size)),
 				fits: distinctValues(rows.map((row) => row.fit))
 			};
+		},
+
+		searchGroups(filters: ItemFilters = {}) {
+			const parsed = parseOrThrow(itemFiltersSchema, filters);
+			const groupIds = matchingGroupIds(parsed, true);
+			if (groupIds.length === 0) return [];
+			const rows: ItemRow[] = [];
+			for (const part of chunks(groupIds)) {
+				rows.push(
+					...db
+						.select()
+						.from(item)
+						.where(and(...filterConditions(ownerId, parsed), inArray(item.groupId, part)))
+						.all()
+				);
+			}
+			const byGroup = new Map<string, Item[]>();
+			for (const entry of hydrate(db, rows).map(toItem)) {
+				const list = byGroup.get(entry.groupId) ?? [];
+				list.push(entry);
+				byGroup.set(entry.groupId, list);
+			}
+			return groupIds.flatMap((groupId) => {
+				const variants = (byGroup.get(groupId) ?? []).sort(compareVariants);
+				if (variants.length === 0) return [];
+				const base = variants[0];
+				return [{ groupId, ...groupFieldsOf(base), variants }];
+			});
+		},
+
+		countGroups(filters: ItemFilters = {}) {
+			const parsed = parseOrThrow(itemFiltersSchema, filters);
+			const row = db
+				.select({ total: sql<number>`count(distinct ${item.groupId})` })
+				.from(item)
+				.where(and(...filterConditions(ownerId, parsed)))
+				.get();
+			return row?.total ?? 0;
+		},
+
+		addVariant(baseId: string, input: VariantCreate) {
+			const data = parseOrThrow(variantCreateSchema, input);
+			return db.transaction((tx) => {
+				const base = loadRow(tx, baseId);
+				if (!base) throw new NotFoundError('item', baseId);
+				const id = newId();
+				const stamp = nextTime();
+				tx.insert(item)
+					.values({
+						id,
+						ownerId,
+						groupId: base.groupId,
+						...groupFieldsOf(base),
+						color: data.color,
+						colorSecondary: data.colorSecondary ?? null,
+						size: data.size ?? null,
+						fit: data.fit ?? null,
+						quantity: data.quantity,
+						unit: data.unit ?? base.unit,
+						status: data.status,
+						notes: data.notes,
+						acquiredOn: data.acquiredOn ?? null,
+						archivedAt: null,
+						createdAt: stamp,
+						updatedAt: stamp
+					})
+					.run();
+				setTags(tx, id, data.tags);
+				return detailOf(tx, id);
+			});
+		},
+
+		joinGroup(id: string, targetId: string) {
+			return db.transaction((tx) => {
+				const row = loadRow(tx, id);
+				if (!row) throw new NotFoundError('item', id);
+				const target = loadRow(tx, targetId);
+				if (!target) throw new NotFoundError('item', targetId);
+				if (id === targetId) {
+					throw new ValidationError([
+						{ path: 'targetId', message: 'An item cannot join its own group.' }
+					]);
+				}
+				if (row.groupId === target.groupId) return withVariants(tx, row);
+				tx.update(item)
+					.set({
+						...groupFieldsOf(target),
+						groupId: target.groupId,
+						updatedAt: nextTime(row.updatedAt)
+					})
+					.where(eq(item.id, id))
+					.run();
+				return detailOf(tx, id);
+			});
+		},
+
+		leaveGroup(id: string) {
+			return db.transaction((tx) => {
+				const row = loadRow(tx, id);
+				if (!row) throw new NotFoundError('item', id);
+				if (siblingsOf(tx, row).length === 0) return withVariants(tx, row);
+				// The new group id is the item id, unless that id names the old group still.
+				const groupId = row.groupId === id ? newId() : id;
+				tx.update(item)
+					.set({ groupId, updatedAt: nextTime(row.updatedAt) })
+					.where(eq(item.id, id))
+					.run();
+				return detailOf(tx, id);
+			});
 		}
 	};
 

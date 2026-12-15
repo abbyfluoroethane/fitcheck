@@ -5,6 +5,7 @@
 	import AppearanceCard from '#lib/components/settings/appearance-card.svelte';
 	import ConnectorCard from '#lib/components/settings/connector-card.svelte';
 	import LoginCard from '#lib/components/settings/login-card.svelte';
+	import UsersCard from '#lib/components/settings/users-card.svelte';
 	import { Page, PageHeader } from '#lib/components/shared/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import type { SetupFormResult } from '#lib/setup/form.ts';
@@ -16,7 +17,12 @@
 </script>
 
 <Page width="narrow">
-	<PageHeader title="Settings" description="The look, the login and the Claude connector." />
+	<PageHeader
+		title="Settings"
+		description={data.isAdmin
+			? 'The look, the login, the users and the Claude connector.'
+			: 'The look and the Claude connector.'}
+	/>
 	{#if data.devAuthBypass}
 		<Alert.Root>
 			<TriangleAlertIcon />
@@ -27,20 +33,29 @@
 		</Alert.Root>
 	{/if}
 	<AppearanceCard />
-	<LoginCard
-		input={{
-			origin: data.origin,
-			issuer: data.settings.OIDC_ISSUER,
-			clientId: data.settings.OIDC_CLIENT_ID,
-			allowedSubs: data.settings.OIDC_ALLOWED_SUBS,
-			ownerName: data.owner?.name ?? null
-		}}
-	/>
+	{#if data.settings}
+		<LoginCard
+			input={{
+				origin: data.origin,
+				issuer: data.settings.OIDC_ISSUER,
+				clientId: data.settings.OIDC_CLIENT_ID,
+				allowedSubs: data.settings.OIDC_ALLOWED_SUBS,
+				ownerName:
+					data.users
+						.filter((user) => user.isAdmin)
+						.map((user) => user.name)
+						.join(', ') ||
+					data.owner?.name ||
+					null
+			}}
+		/>
+		<UsersCard users={data.users} allowAnyUser={data.allowAnyUser} />
+	{/if}
 	<ConnectorCard
 		mcpUrl={data.mcpUrl}
-		token={data.settings.MCP_API_TOKEN}
+		token={data.settings?.MCP_API_TOKEN ?? null}
 		connections={data.connections}
 		{result}
 	/>
-	<AccountCard owner={data.owner} />
+	<AccountCard user={data.user} isAdmin={data.isAdmin} />
 </Page>

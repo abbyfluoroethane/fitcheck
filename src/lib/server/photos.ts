@@ -6,18 +6,25 @@
 //
 // File layout under PHOTOS_DIR (paths in the database are relative to PHOTOS_DIR):
 //   <itemId>/<photoId>.original.<ext>   the upload, unchanged
+//   <itemId>/<photoId>.cutout.png       the upload with its background removed (optional)
 //   <itemId>/<photoId>.thumb.jpg        longest side THUMB_SIZE px
 //   <itemId>/<photoId>.mcp.jpg          longest side MCP_SIZE px
+//
+// The thumb and mcp copies come from the cutout when there is one, else from the original.
+// A service belongs to one user: a photo of another user's item acts as an unknown photo.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import { ulid } from 'ulid';
 import type { Photo, PhotoVariant } from '../shared/types';
 import type { Db } from './db';
 import { item, photo, type PhotoRow } from './db/schema';
+import sharp from 'sharp';
 import { NotFoundError, ValidationError } from './errors';
 import { columnsFor, renderContactSheet } from './photos/contact-sheet';
+import type { BackgroundRemover } from './photos/background';
+import { fetchPublicImage, type ImageFetcher } from './photos/fetch-url';
 import { contentTypeForExt, detectFormat, makeJpegCopy } from './photos/image';
 
 export const THUMB_SIZE = 400;
@@ -73,7 +80,30 @@ export interface PhotoService {
 	 * Throws NotFoundError when the item is unknown. Throws ValidationError when the data is
 	 * empty, larger than MAX_UPLOAD_BYTES, or not an image that sharp can read.
 	 */
-	save(itemId: string, data: Buffer, options?: { makePrimary?: boolean }): Promise<Photo>;
+	save(itemId: string, data: Buffer, options?: SaveOptions): Promise<Photo>;
+
+	/**
+	 * Downloads an image from a public http or https address and saves it as save does.
+	 * Throws ValidationError when the address is not allowed, the download fails or the data is
+	 * not an image. Throws NotFoundError when the item is unknown.
+	 */
+	saveFromUrl(itemId: string, url: string, options?: SaveOptions): Promise<Photo>;
+
+	/** True when a background remover is set up (REMBG_URL). */
+	canRemoveBackground(): boolean;
+
+	/**
+	 * Removes the background of a photo again, from its original, and makes new copies.
+	 * Throws NotFoundError when the photo is unknown. Throws ValidationError when no remover is
+	 * set up or the remover fails.
+	 */
+	removeBackground(photoId: string): Promise<Photo>;
+
+	/**
+	 * Undoes the background removal: deletes the cutout and makes the copies from the original.
+	 * Throws NotFoundError when the photo is unknown.
+	 */
+	restoreBackground(photoId: string): Promise<Photo>;
 
 	/** Lists the photos of an item: the primary photo first, then oldest first. */
 	list(itemId: string): Promise<Photo[]>;
@@ -111,20 +141,59 @@ export interface PhotoService {
 	contactSheet(entries: readonly ContactSheetEntry[]): Promise<ContactSheet>;
 }
 
+export interface SaveOptions {
+	makePrimary?: boolean;
+	/**
+	 * Remove the background when a remover is set up. Default true. When the remover fails, the
+	 * photo is saved without a cutout.
+	 */
+	removeBackground?: boolean;
+}
+
+export interface PhotoServiceOptions {
+	/** Null or absent: photos keep their background. */
+	backgroundRemover?: BackgroundRemover | null;
+	/** For tests. Default: fetchPublicImage. */
+	fetchImage?: ImageFetcher;
+}
+
 const THUMB_QUALITY = 80;
 const MCP_QUALITY = 85;
 
 function toPhoto(row: PhotoRow): Photo {
-	return { id: row.id, itemId: row.itemId, isPrimary: row.isPrimary, createdAt: row.createdAt };
+	return {
+		id: row.id,
+		itemId: row.itemId,
+		isPrimary: row.isPrimary,
+		hasCutout: row.cutoutPath !== null,
+		createdAt: row.createdAt
+	};
 }
 
 function isMissingFile(err: unknown): boolean {
 	return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 }
 
-/** Makes the photo service on a database and a photo directory. */
-export function createPhotoService(db: Db, photosDir: string): PhotoService {
+/** Makes the photo service of one user on a database and a photo directory. */
+export function createPhotoService(
+	db: Db,
+	photosDir: string,
+	ownerId: string,
+	options: PhotoServiceOptions = {}
+): PhotoService {
+	if (!ownerId) throw new Error('A photo service needs an owner id.');
 	const root = path.resolve(photosDir);
+	const remover = options.backgroundRemover ?? null;
+	const fetchImage = options.fetchImage ?? fetchPublicImage;
+
+	/** The ids of this user's items, as a subquery. */
+	const myItems = db.select({ id: item.id }).from(item).where(eq(item.ownerId, ownerId));
+	const ownsItem = (itemId: string): boolean =>
+		db
+			.select({ id: item.id })
+			.from(item)
+			.where(and(eq(item.id, itemId), eq(item.ownerId, ownerId)))
+			.get() !== undefined;
 
 	/** The absolute path of a stored path. Null when the path leaves the photo directory. */
 	const resolveStored = (relative: string): string | null => {
@@ -144,20 +213,32 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 	};
 
 	const findPhoto = (photoId: string): PhotoRow | undefined =>
-		db.select().from(photo).where(eq(photo.id, photoId)).get();
+		db
+			.select()
+			.from(photo)
+			.where(and(eq(photo.id, photoId), inArray(photo.itemId, myItems)))
+			.get();
+
+	const mustFindPhoto = (photoId: string): PhotoRow => {
+		const row = findPhoto(photoId);
+		if (!row) throw new NotFoundError('photo', photoId);
+		return row;
+	};
 
 	const findPrimary = (itemId: string): PhotoRow | undefined =>
 		db
 			.select()
 			.from(photo)
-			.where(and(eq(photo.itemId, itemId), eq(photo.isPrimary, true)))
+			.where(
+				and(eq(photo.itemId, itemId), eq(photo.isPrimary, true), inArray(photo.itemId, myItems))
+			)
 			.get();
 
 	const listRows = (itemId: string): PhotoRow[] =>
 		db
 			.select()
 			.from(photo)
-			.where(eq(photo.itemId, itemId))
+			.where(and(eq(photo.itemId, itemId), inArray(photo.itemId, myItems)))
 			.orderBy(desc(photo.isPrimary), asc(photo.createdAt), asc(photo.id))
 			.all();
 
@@ -172,27 +253,59 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 		}
 	};
 
+	const checkUpload = (data: Buffer) => {
+		if (!data || data.length === 0) {
+			throw new ValidationError([{ path: 'photo', message: 'The file is empty. Choose a photo.' }]);
+		}
+		if (data.length > MAX_UPLOAD_BYTES) {
+			const limit = Math.round(MAX_UPLOAD_BYTES / (1024 * 1024));
+			throw new ValidationError([
+				{ path: 'photo', message: `The file is larger than ${limit} MB. Choose a smaller photo.` }
+			]);
+		}
+	};
+
+	const makeCopies = (source: Buffer) =>
+		Promise.all([
+			makeJpegCopy(source, THUMB_SIZE, THUMB_QUALITY),
+			makeJpegCopy(source, MCP_SIZE, MCP_QUALITY)
+		]);
+
+	/** The cutout of an upload, or null when there is no remover or it fails. */
+	const tryRemove = async (data: Buffer): Promise<Buffer | null> => {
+		if (!remover) return null;
+		try {
+			// rembg reads fewer formats than sharp. Send it a PNG that follows the EXIF orientation.
+			const png = await sharp(data, { failOn: 'error' }).rotate().png().toBuffer();
+			return await remover.remove(png);
+		} catch (err) {
+			console.error('Background removal failed. The photo keeps its background.', err);
+			return null;
+		}
+	};
+
+	/** Writes new copies of a photo from `source`, and the cutout when it is given. */
+	const rewrite = async (row: PhotoRow, source: Buffer, cutoutPath: string | null) => {
+		const [thumb, mcp] = await makeCopies(source);
+		const writes: [string, Buffer][] = [
+			[row.thumbPath, thumb],
+			[row.mcpPath, mcp]
+		];
+		if (cutoutPath) writes.push([cutoutPath, source]);
+		for (const [relative, bytes] of writes) {
+			const absolute = resolveStored(relative);
+			if (absolute) await fs.writeFile(absolute, bytes);
+		}
+	};
+
 	return {
-		async save(itemId, data, options = {}) {
-			if (!data || data.length === 0) {
-				throw new ValidationError([
-					{ path: 'photo', message: 'The file is empty. Choose a photo.' }
-				]);
-			}
-			if (data.length > MAX_UPLOAD_BYTES) {
-				const limit = Math.round(MAX_UPLOAD_BYTES / (1024 * 1024));
-				throw new ValidationError([
-					{ path: 'photo', message: `The file is larger than ${limit} MB. Choose a smaller photo.` }
-				]);
-			}
-			const owner = db.select({ id: item.id }).from(item).where(eq(item.id, itemId)).get();
-			if (!owner) throw new NotFoundError('item', itemId);
+		async save(itemId, data, saveOptions = {}) {
+			checkUpload(data);
+			if (!ownsItem(itemId)) throw new NotFoundError('item', itemId);
 
 			const format = await detectFormat(data);
-			const [thumb, mcp] = await Promise.all([
-				makeJpegCopy(data, THUMB_SIZE, THUMB_QUALITY),
-				makeJpegCopy(data, MCP_SIZE, MCP_QUALITY)
-			]);
+			const cutout = saveOptions.removeBackground === false ? null : await tryRemove(data);
+			const [thumb, mcp] = await makeCopies(cutout ?? data);
 
 			const id = ulid();
 			const row: PhotoRow = {
@@ -201,6 +314,7 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 				originalPath: `${itemId}/${id}.original.${format.ext}`,
 				thumbPath: `${itemId}/${id}.thumb.jpg`,
 				mcpPath: `${itemId}/${id}.mcp.jpg`,
+				cutoutPath: cutout ? `${itemId}/${id}.cutout.png` : null,
 				isPrimary: false,
 				createdAt: new Date().toISOString()
 			};
@@ -209,6 +323,7 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 				[row.thumbPath, thumb],
 				[row.mcpPath, mcp]
 			];
+			if (cutout && row.cutoutPath) files.push([row.cutoutPath, cutout]);
 
 			const paths = files.map(([relative]) => relative);
 			try {
@@ -220,7 +335,7 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 						.from(photo)
 						.where(and(eq(photo.itemId, itemId), eq(photo.isPrimary, true)))
 						.get();
-					row.isPrimary = !current || options.makePrimary === true;
+					row.isPrimary = !current || saveOptions.makePrimary === true;
 					if (current && row.isPrimary) {
 						tx.update(photo).set({ isPrimary: false }).where(eq(photo.id, current.id)).run();
 					}
@@ -233,6 +348,51 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 			return toPhoto(row);
 		},
 
+		async saveFromUrl(itemId, url, saveOptions = {}) {
+			if (!ownsItem(itemId)) throw new NotFoundError('item', itemId);
+			const data = await fetchImage(url, MAX_UPLOAD_BYTES);
+			return this.save(itemId, data, saveOptions);
+		},
+
+		canRemoveBackground() {
+			return remover !== null;
+		},
+
+		async removeBackground(photoId) {
+			const row = mustFindPhoto(photoId);
+			if (!remover) {
+				throw new ValidationError([
+					{ path: 'photo', message: 'Background removal is not set up. Set REMBG_URL.' }
+				]);
+			}
+			const original = await readFileOrNull(row.originalPath);
+			if (!original) throw new NotFoundError('photo', photoId);
+			let cutout: Buffer;
+			try {
+				cutout = await remover.remove(original);
+			} catch (err) {
+				console.error('Background removal failed', err);
+				throw new ValidationError([
+					{ path: 'photo', message: 'The background removal failed. Try again later.' }
+				]);
+			}
+			const cutoutPath = row.cutoutPath ?? `${row.itemId}/${row.id}.cutout.png`;
+			await rewrite(row, cutout, cutoutPath);
+			db.update(photo).set({ cutoutPath }).where(eq(photo.id, row.id)).run();
+			return toPhoto({ ...row, cutoutPath });
+		},
+
+		async restoreBackground(photoId) {
+			const row = mustFindPhoto(photoId);
+			if (!row.cutoutPath) return toPhoto(row);
+			const original = await readFileOrNull(row.originalPath);
+			if (!original) throw new NotFoundError('photo', photoId);
+			await rewrite(row, original, null);
+			db.update(photo).set({ cutoutPath: null }).where(eq(photo.id, row.id)).run();
+			await removeFiles([row.cutoutPath]);
+			return toPhoto({ ...row, cutoutPath: null });
+		},
+
 		list(itemId) {
 			return Promise.resolve().then(() => listRows(itemId).map(toPhoto));
 		},
@@ -240,7 +400,7 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 		setPrimary(photoId) {
 			return Promise.resolve().then(() =>
 				db.transaction((tx) => {
-					const target = tx.select().from(photo).where(eq(photo.id, photoId)).get();
+					const target = findPhoto(photoId);
 					if (!target) throw new NotFoundError('photo', photoId);
 					if (!target.isPrimary) {
 						tx.update(photo)
@@ -256,7 +416,7 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 
 		async remove(photoId) {
 			const removed = db.transaction((tx) => {
-				const target = tx.select().from(photo).where(eq(photo.id, photoId)).get();
+				const target = findPhoto(photoId);
 				if (!target) throw new NotFoundError('photo', photoId);
 				tx.delete(photo).where(eq(photo.id, photoId)).run();
 				if (target.isPrimary) {
@@ -270,7 +430,11 @@ export function createPhotoService(db: Db, photosDir: string): PhotoService {
 				}
 				return target;
 			});
-			await removeFiles([removed.originalPath, removed.thumbPath, removed.mcpPath]);
+			await removeFiles(
+				[removed.originalPath, removed.thumbPath, removed.mcpPath, removed.cutoutPath].filter(
+					(entry): entry is string => entry !== null
+				)
+			);
 			// Remove the item directory when it is empty. A directory with files stays.
 			await fs.rmdir(path.join(root, removed.itemId)).catch(() => undefined);
 		},

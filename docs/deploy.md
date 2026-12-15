@@ -20,7 +20,7 @@ Until setup is complete, every page except the setup wizard sends you to `/setup
 - The server makes a new link each time it starts, until setup is complete. Only a hash of the token goes in the database. An old link stops working after a restart.
 - To choose the token yourself, set `SETUP_TOKEN` (22 characters or more).
 - The wizard steps: public URL, Pocket ID server, login client, sign in, Claude connector, done.
-- The sign-in step stores the Pocket ID user you sign in with as the only allowed user (`OIDC_ALLOWED_SUBS`).
+- The sign-in step stores the Pocket ID user you sign in with as the first admin (`OIDC_ALLOWED_SUBS`).
 - When you finish, the server deletes the token. The link never works again. `/setup` then needs a normal sign-in, and it is the Settings page.
 - `/healthz` and `/mcp` work during setup. `/mcp` accepts `MCP_API_TOKEN` if you set it. OAuth tokens work after the Pocket ID steps.
 - The server makes and stores a `SESSION_SECRET` on the first start, unless you set one.
@@ -31,15 +31,17 @@ An install that sets the full login config in env vars (`OIDC_ISSUER`, `OIDC_CLI
 
 All settings except `ORIGIN` are optional. The wizard stores the values in the `setting` table of the database. An env var wins over a stored value, and the wizard shows it as read-only.
 
-| Name                                                  | Value                                                                              |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `ORIGIN`                                              | Required. The public URL, with `https`, no trailing slash                          |
-| `SETUP_TOKEN`                                         | Optional. A setup token of your choice                                             |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional. From the Pocket ID web client                                            |
-| `OIDC_ALLOWED_SUBS`                                   | Optional. Pocket ID user ids. Empty lets nobody in, unless `OIDC_ALLOW_ANY_USER=1` |
-| `SESSION_SECRET`                                      | Optional. 32 characters or more. Make one with `openssl rand -base64 32`           |
-| `MCP_API_TOKEN`                                       | Optional. A static token for clients that have no OAuth                            |
-| `MCP_RESOURCE`                                        | Optional. See [mcp-auth.md](mcp-auth.md)                                           |
+| Name                                                  | Value                                                                                                    |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`                                              | Required. The public URL, with `https`, no trailing slash                                                |
+| `SETUP_TOKEN`                                         | Optional. A setup token of your choice                                                                   |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | Optional. From the Pocket ID web client                                                                  |
+| `OIDC_ALLOWED_SUBS`                                   | Optional. Pocket ID user ids of the admins. Empty lets nobody in, unless `OIDC_ALLOW_ANY_USER=1`         |
+| `OIDC_ALLOW_ANY_USER`                                 | Optional. `1` lets every Pocket ID user in, each with their own closet. Admins can switch it in Settings |
+| `REMBG_URL`                                           | Optional. Base URL of a rembg server. `docker-compose.yml` sets it to the `rembg` service                |
+| `SESSION_SECRET`                                      | Optional. 32 characters or more. Make one with `openssl rand -base64 32`                                 |
+| `MCP_API_TOKEN`                                       | Optional. A static token for clients that have no OAuth                                                  |
+| `MCP_RESOURCE`                                        | Optional. See [mcp-auth.md](mcp-auth.md)                                                                 |
 
 Do not set `DEV_AUTH_BYPASS`. The server refuses to start when it is `1` in production. The image already sets `DATABASE_PATH`, `PHOTOS_DIR`, `MIGRATIONS_DIR`, `PORT` and `BODY_SIZE_LIMIT` (30 MB).
 
@@ -95,3 +97,23 @@ With restic: `restic -r <repo> restore latest --target /tmp/restore`, then copy 
 5. Stop the app. Copy `/tmp/fitcheck.db` to `data/fitcheck.db`. Start the app.
 
 Better: run the import before the first deploy, with `DATABASE_PATH=./data/fitcheck.db`, then start the container.
+
+## Users
+
+Each user has their own closet: items, photos, tags and Claude connections. Nobody sees another user's items.
+
+- The users in `OIDC_ALLOWED_SUBS` are admins. Only admins see the login settings, the users and the static MCP token in Settings, and only admins can run the setup wizard.
+- With `OIDC_ALLOW_ANY_USER=1` (or the switch in Settings), every other user of your Pocket ID can sign in too. They get an empty closet. Turn it on only when your Pocket ID does not let strangers make an account.
+- The static token (`MCP_API_TOKEN`) acts as the first admin.
+- The items from before multi-user support belong to the first admin. When `OIDC_ALLOWED_SUBS` comes from an env var, the server gives them to the first admin when it starts.
+- The markdown import gives its items to `IMPORT_OWNER`, else to the first admin.
+
+## Background removal
+
+`docker-compose.yml` runs [rembg](https://github.com/danielgatis/rembg) next to fitcheck, and sets `REMBG_URL=http://rembg:7000`. fitcheck sends each new photo to rembg and keeps both files: the original and the cutout. The grid and Claude see the cutout on a white background.
+
+- The first photo after a start is slow: rembg loads its model, and the first time it downloads it (179 MB for the default `isnet-general-use`) into the `rembg-models` volume.
+- fitcheck asks rembg for `isnet-general-use`. rembg's own default, `bria-rmbg`, is a 1 GB model that needs several GB of memory. Set `REMBG_MODEL` to pick another model, for example `u2net` or `birefnet-general-lite`.
+- When rembg fails or is down, the photo saves with its background.
+- On the item screen, the photo menu removes the background of an older photo, or puts it back.
+- To turn it off, remove the `rembg` service and the `REMBG_URL` line from `docker-compose.yml`.

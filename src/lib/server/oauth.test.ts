@@ -158,7 +158,7 @@ describe('code exchange', () => {
 			expires_in: ACCESS_TOKEN_LIFETIME_MS / 1000
 		});
 		expect(tokens.access_token.startsWith('fc_')).toBe(true);
-		expect(listConnections(deps)).toEqual([
+		expect(listConnections(deps, 'abby')).toEqual([
 			{
 				id: 1,
 				clientName: 'Claude',
@@ -241,7 +241,7 @@ describe('refresh', () => {
 		expect(next.access_token).not.toBe(tokens.access_token);
 		expect(findGrant(deps, tokens.access_token)).toBeNull();
 		expect(findGrant(deps, next.access_token)?.id).toBe(1);
-		expect(listConnections(deps)).toHaveLength(1);
+		expect(listConnections(deps, 'abby')).toHaveLength(1);
 	});
 
 	it('refuses a refresh token from before the last refresh', async () => {
@@ -255,12 +255,12 @@ describe('refresh', () => {
 
 	it('refuses a refresh after a disconnect', async () => {
 		const { client, tokens } = await connected();
-		expect(revokeConnection(deps, 1)).toBe(true);
+		expect(revokeConnection(deps, 1, 'abby')).toBe(true);
 		await rejects(
 			refresh(deps, refreshForm(client.id, tokens.refresh_token), allowAll),
 			'invalid_grant'
 		);
-		expect(listConnections(deps)).toEqual([]);
+		expect(listConnections(deps, 'abby')).toEqual([]);
 	});
 });
 
@@ -285,7 +285,7 @@ describe('access token check', () => {
 		);
 		advance(5 * 60_000);
 		findGrant(deps, tokens.access_token);
-		expect(listConnections(deps)[0].lastUsedAt).toBe(clock.toISOString());
+		expect(listConnections(deps, 'abby')[0].lastUsedAt).toBe(clock.toISOString());
 	});
 });
 

@@ -13,7 +13,8 @@
 		ItemEditForm,
 		ItemFacts,
 		ItemPhotos,
-		ItemStatus
+		ItemStatus,
+		ItemVariants
 	} from '#lib/components/item/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -70,7 +71,7 @@
 
 	<div class="grid gap-6 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
 		<div class="lg:sticky lg:top-16">
-			<ItemPhotos {item} />
+			<ItemPhotos {item} canRemoveBackground={data.canRemoveBackground} />
 		</div>
 
 		<div class="flex min-w-0 flex-col gap-6">
@@ -113,6 +114,8 @@
 					{/if}
 				</Card.Content>
 			</Card.Root>
+
+			<ItemVariants {item} joinTargets={data.joinTargets} />
 
 			{#if !archived}
 				<Separator />

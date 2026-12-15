@@ -3,11 +3,14 @@
 // A request is accepted when one of these is true:
 // 1. DEV_AUTH_BYPASS=1.
 // 2. The bearer token equals MCP_API_TOKEN (static token, for local tests and other clients).
+//    It acts as the first admin (firstAdmin in auth.ts).
 // 3. The bearer token is an access token that fitcheck issued (oauth.ts): its connection is not
-//    revoked or expired, and the user who approved it is still in OIDC_ALLOWED_SUBS.
+//    revoked or expired, and the user who approved it may still sign in.
+//
+// The subject of the principal is the user whose wardrobe the tools see.
 
 import { timingSafeEqual } from 'node:crypto';
-import { isAllowedSub } from './auth';
+import { firstAdmin, isAllowedSub } from './auth';
 import { getDb, type Db } from './db';
 import { getEnv, type Env } from './env';
 import { findGrant } from './oauth';
@@ -15,7 +18,10 @@ import { findGrant } from './oauth';
 export interface McpPrincipal {
 	/** How the request was accepted. */
 	kind: 'dev' | 'static' | 'oauth';
-	/** The Pocket ID user who approved the connection. "dev" or "static" for the other kinds. */
+	/**
+	 * The user whose wardrobe the tools see: the Pocket ID user who approved the connection,
+	 * the first admin for the static token, or "dev".
+	 */
 	subject: string;
 	/** The client name of the connection, for an OAuth token. */
 	clientId: string | null;
@@ -69,9 +75,18 @@ export async function authenticateMcpRequest(
 	}
 	const token = match[1];
 	if (env.mcp.apiToken && sameToken(token, env.mcp.apiToken)) {
+		const admin = firstAdmin(env);
+		if (!admin) {
+			return {
+				ok: false,
+				status: 403,
+				error: 'insufficient_scope',
+				description: 'The static token needs an admin in OIDC_ALLOWED_SUBS'
+			};
+		}
 		return {
 			ok: true,
-			principal: { kind: 'static', subject: 'static', clientId: null, scopes: [] }
+			principal: { kind: 'static', subject: admin, clientId: null, scopes: [] }
 		};
 	}
 	const grant = findGrant({ db }, token);

@@ -5,8 +5,29 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      # Background removal for photos. Remove this line and the rembg service to turn it off.
+      REMBG_URL: ${REMBG_URL:-http://rembg:7000}
     ports:
       - '127.0.0.1:3000:3000'
     volumes:
       - ./data:/data
+    depends_on:
+      - rembg
     restart: unless-stopped
+
+  # rembg removes the background of photos (https://github.com/danielgatis/rembg). Only
+  # fitcheck can reach it: it has no published port. The first call downloads the model
+  # (179 MB for isnet-general-use, see REMBG_MODEL) into the rembg-models volume.
+  rembg:
+    image: danielgatis/rembg:latest
+    command: ['s', '--host', '0.0.0.0', '--port', '7000', '--no-ui']
+    environment:
+      # Old and new rembg versions both keep their models here when it is set.
+      U2NET_HOME: /models
+    volumes:
+      - rembg-models:/models
+    restart: unless-stopped
+
+volumes:
+  rembg-models:

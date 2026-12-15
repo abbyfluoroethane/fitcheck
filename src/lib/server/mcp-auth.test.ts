@@ -112,7 +112,7 @@ describe('MCP auth with an OAuth access token', () => {
 
 	it('refuses the token once the connection is disconnected', async () => {
 		const { db, token } = await connect();
-		revokeConnection({ db }, 1);
+		revokeConnection({ db }, 1, ABBY);
 		expect(await authenticateMcpRequest(request(`Bearer ${token}`), env, db)).toMatchObject({
 			ok: false,
 			status: 401,

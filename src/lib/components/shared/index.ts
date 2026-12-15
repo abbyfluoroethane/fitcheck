@@ -9,5 +9,6 @@ export { default as Page } from './page.svelte';
 export { default as PageHeader } from './page-header.svelte';
 export { default as PhotoPlaceholder } from './photo-placeholder.svelte';
 export { default as SectionHeading } from './section-heading.svelte';
+export { default as VariantChips } from './variant-chips.svelte';
 export { default as StatusBadge } from './status-badge.svelte';
 export { default as StatusToggle } from './status-toggle.svelte';

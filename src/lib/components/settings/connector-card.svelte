@@ -18,7 +18,8 @@
 		result
 	}: {
 		mcpUrl: string;
-		token: SettingInfo;
+		/** The static token. Null for a user who is not an admin: the token section does not show. */
+		token: SettingInfo | null;
 		connections: McpConnection[];
 		result: SetupFormResult | null;
 	} = $props();
@@ -30,14 +31,18 @@
 		<Card.Description>
 			Claude searches your closet and sees the photos through this URL.
 		</Card.Description>
-		<Card.Action>
-			<Button variant="ghost" size="sm" href={stepUrl('connector')}>Setup steps</Button>
-		</Card.Action>
+		{#if token}
+			<Card.Action>
+				<Button variant="ghost" size="sm" href={stepUrl('connector')}>Setup steps</Button>
+			</Card.Action>
+		{/if}
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-6">
 		<CopyField label="MCP URL" value={mcpUrl} />
 		<McpConnections {connections} />
-		<Field.Separator />
-		<McpToken {token} {result} actionPrefix="?/" />
+		{#if token}
+			<Field.Separator />
+			<McpToken {token} {result} actionPrefix="?/" />
+		{/if}
 	</Card.Content>
 </Card.Root>

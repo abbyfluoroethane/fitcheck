@@ -11,10 +11,13 @@ import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../../shar
 import {
 	CATEGORIES,
 	CATEGORY_LABELS,
+	GROUP_FIELDS,
 	itemCreateSchema,
 	itemFiltersSchema,
 	itemUpdateSchema,
+	variantCreateSchema,
 	type CategorySections,
+	type ItemGroup,
 	type Item,
 	type ItemDetail,
 	type ItemFilters,
@@ -44,10 +47,19 @@ type StoredItem = Omit<Item, 'primaryPhotoId'>;
 export interface FakeServices extends Services {
 	/** The ids of all photos that the fake holds, for assertions. */
 	photoIds(): string[];
+	/** The addresses that saveFromUrl got, for assertions. */
+	fetchedUrls: string[];
+}
+
+export interface FakeOptions {
+	/** Act as if REMBG_URL is set. Default false. */
+	backgroundRemover?: boolean;
 }
 
 /** Makes a fake item service and a fake photo service that share one in-memory state. */
-export function createFakeServices(): FakeServices {
+export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices {
+	const options = { backgroundRemover: fakeOptions.backgroundRemover ?? false };
+	const fetchedUrls: string[] = [];
 	const items = new Map<string, StoredItem>();
 	const photos = new Map<string, Photo>();
 	let clock = Date.parse('2026-01-01T00:00:00.000Z');
@@ -69,9 +81,26 @@ export function createFakeServices(): FakeServices {
 		tags: [...stored.tags],
 		primaryPhotoId: photosOf(stored.id).find((photo) => photo.isPrimary)?.id ?? null
 	});
+	const compareVariants = (a: Item, b: Item) =>
+		a.color.localeCompare(b.color) ||
+		(a.size ?? '').localeCompare(b.size ?? '', undefined, { numeric: true }) ||
+		a.id.localeCompare(b.id);
+	const siblingsOf = (stored: StoredItem): StoredItem[] =>
+		[...items.values()].filter(
+			(other) => other.groupId === stored.groupId && other.id !== stored.id
+		);
+	const syncGroup = (stored: StoredItem) => {
+		for (const other of siblingsOf(stored)) {
+			for (const field of GROUP_FIELDS) {
+				(other as unknown as Record<string, unknown>)[field] = stored[field];
+			}
+			other.updatedAt = stored.updatedAt;
+		}
+	};
 	const toDetail = (stored: StoredItem): ItemDetail => ({
 		...toItem(stored),
-		photos: photosOf(stored.id).map((photo) => ({ ...photo }))
+		photos: photosOf(stored.id).map((photo) => ({ ...photo })),
+		variants: siblingsOf(stored).map(toItem).sort(compareVariants)
 	});
 	const mustGet = (id: string): StoredItem => {
 		const stored = items.get(id);
@@ -94,15 +123,19 @@ export function createFakeServices(): FakeServices {
 			!has(stored.colorSecondary, filters.color)
 		)
 			return false;
+		if (filters.size && (stored.size ?? '').toLowerCase() !== filters.size.toLowerCase())
+			return false;
 		if (filters.tag && !stored.tags.includes(filters.tag)) return false;
 		if (filters.text) {
 			const text = filters.text;
 			const fields = [
 				stored.name,
 				stored.brand,
+				stored.model,
 				stored.section,
 				stored.color,
 				stored.colorSecondary,
+				stored.size,
 				stored.fit,
 				stored.notes,
 				...stored.tags
@@ -149,12 +182,15 @@ export function createFakeServices(): FakeServices {
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(itemCreateSchema, input);
 				const time = now();
+				const id = ulid();
 				const stored: StoredItem = {
-					id: ulid(),
+					id,
+					groupId: id,
 					category: parsed.category,
 					section: canonicalSection(parsed.category, parsed.section),
 					name: parsed.name,
 					brand: parsed.brand ?? null,
+					model: parsed.model ?? null,
 					color: parsed.color,
 					colorSecondary: parsed.colorSecondary ?? null,
 					size: parsed.size ?? null,
@@ -184,6 +220,7 @@ export function createFakeServices(): FakeServices {
 				stored.section = canonicalSection(stored.category, stored.section);
 				if (tags) stored.tags = cleanTags(tags);
 				stored.updatedAt = now();
+				if (GROUP_FIELDS.some((field) => fields[field] !== undefined)) syncGroup(stored);
 				return toDetail(stored);
 			});
 		},
@@ -262,6 +299,99 @@ export function createFakeServices(): FakeServices {
 				sizes: distinctValues(rows.map((row) => row.size)),
 				fits: distinctValues(rows.map((row) => row.fit))
 			});
+		},
+		searchGroups(filters) {
+			return Promise.resolve().then(() => {
+				const { parsed, found } = allMatches(filters);
+				const order: string[] = [];
+				const byGroup = new Map<string, Item[]>();
+				for (const stored of found) {
+					if (!byGroup.has(stored.groupId)) {
+						order.push(stored.groupId);
+						byGroup.set(stored.groupId, []);
+					}
+					byGroup.get(stored.groupId)?.push(toItem(stored));
+				}
+				return order.slice(parsed.offset, parsed.offset + parsed.limit).map((groupId) => {
+					const variants = (byGroup.get(groupId) ?? []).sort(compareVariants);
+					const base = variants[0];
+					const group: ItemGroup = {
+						groupId,
+						category: base.category,
+						section: base.section,
+						name: base.name,
+						brand: base.brand,
+						model: base.model,
+						variants
+					};
+					return group;
+				});
+			});
+		},
+		countGroups(filters) {
+			return Promise.resolve().then(
+				() => new Set(allMatches(filters).found.map((stored) => stored.groupId)).size
+			);
+		},
+		addVariant(baseId, input) {
+			return Promise.resolve().then(() => {
+				const parsed = parseOrThrow(variantCreateSchema, input);
+				const base = mustGet(baseId);
+				const time = now();
+				const stored: StoredItem = {
+					id: ulid(),
+					groupId: base.groupId,
+					category: base.category,
+					section: base.section,
+					name: base.name,
+					brand: base.brand,
+					model: base.model,
+					color: parsed.color,
+					colorSecondary: parsed.colorSecondary ?? null,
+					size: parsed.size ?? null,
+					fit: parsed.fit ?? null,
+					quantity: parsed.quantity,
+					unit: parsed.unit ?? base.unit,
+					status: parsed.status,
+					notes: parsed.notes,
+					acquiredOn: parsed.acquiredOn ?? null,
+					archivedAt: null,
+					createdAt: time,
+					updatedAt: time,
+					tags: cleanTags(parsed.tags)
+				};
+				items.set(stored.id, stored);
+				return toDetail(stored);
+			});
+		},
+		joinGroup(id, targetId) {
+			return Promise.resolve().then(() => {
+				const stored = mustGet(id);
+				const target = mustGet(targetId);
+				if (id === targetId) {
+					throw new ValidationError([
+						{ path: 'targetId', message: 'An item cannot join its own group.' }
+					]);
+				}
+				if (stored.groupId !== target.groupId) {
+					for (const field of GROUP_FIELDS) {
+						(stored as unknown as Record<string, unknown>)[field] = target[field];
+					}
+					stored.groupId = target.groupId;
+					stored.updatedAt = now();
+				}
+				return toDetail(stored);
+			});
+		},
+		leaveGroup(id) {
+			return Promise.resolve().then(() => {
+				const stored = mustGet(id);
+				if (siblingsOf(stored).length > 0) {
+					stored.groupId = stored.groupId === id ? ulid() : id;
+					stored.updatedAt = now();
+				}
+				return toDetail(stored);
+			});
 		}
 	};
 
@@ -272,7 +402,7 @@ export function createFakeServices(): FakeServices {
 	};
 
 	const photoService: PhotoService = {
-		save(itemId, data, options) {
+		save(itemId, data, saveOptions) {
 			return Promise.resolve().then(() => {
 				mustGet(itemId);
 				if (data.length === 0) throw new ValidationError([{ path: '', message: 'Empty file' }]);
@@ -280,10 +410,48 @@ export function createFakeServices(): FakeServices {
 					throw new ValidationError([{ path: '', message: 'File too large' }]);
 				}
 				const current = photosOf(itemId);
-				const isPrimary = current.length === 0 || options?.makePrimary === true;
+				const isPrimary = current.length === 0 || saveOptions?.makePrimary === true;
 				if (isPrimary) for (const other of current) other.isPrimary = false;
-				const photo: Photo = { id: ulid(), itemId, isPrimary, createdAt: now() };
+				const photo: Photo = {
+					id: ulid(),
+					itemId,
+					isPrimary,
+					hasCutout: options.backgroundRemover && saveOptions?.removeBackground !== false,
+					createdAt: now()
+				};
 				photos.set(photo.id, photo);
+				return { ...photo };
+			});
+		},
+		saveFromUrl(itemId, url, saveOptions) {
+			return Promise.resolve().then(async () => {
+				mustGet(itemId);
+				if (!/^https?:\/\//.test(url)) {
+					throw new ValidationError([{ path: 'url', message: 'Use an http or https address.' }]);
+				}
+				fetchedUrls.push(url);
+				return photoService.save(itemId, TINY_JPEG, saveOptions);
+			});
+		},
+		canRemoveBackground() {
+			return options.backgroundRemover;
+		},
+		removeBackground(photoId) {
+			return Promise.resolve().then(() => {
+				const photo = mustGetPhoto(photoId);
+				if (!options.backgroundRemover) {
+					throw new ValidationError([
+						{ path: 'photo', message: 'Background removal is not set up.' }
+					]);
+				}
+				photo.hasCutout = true;
+				return { ...photo };
+			});
+		},
+		restoreBackground(photoId) {
+			return Promise.resolve().then(() => {
+				const photo = mustGetPhoto(photoId);
+				photo.hasCutout = false;
 				return { ...photo };
 			});
 		},
@@ -338,5 +506,10 @@ export function createFakeServices(): FakeServices {
 		}
 	};
 
-	return { items: itemService, photos: photoService, photoIds: () => [...photos.keys()] };
+	return {
+		items: itemService,
+		photos: photoService,
+		photoIds: () => [...photos.keys()],
+		fetchedUrls
+	};
 }

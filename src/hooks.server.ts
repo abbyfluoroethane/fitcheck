@@ -9,10 +9,11 @@
 
 import { redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
-import { getSessionUser, isPublicPath } from '#lib/server/auth.ts';
+import { firstAdmin, getSessionUser, isPublicPath } from '#lib/server/auth.ts';
 import { isCrossSiteForm } from '#lib/server/csrf.ts';
 import { getEnv } from '#lib/server/env.ts';
-import { getServices } from '#lib/server/services.ts';
+import { getDb } from '#lib/server/db/index.ts';
+import { adoptUnowned } from '#lib/server/items.ts';
 import { getSettings, SETUP_TOKEN_HASH } from '#lib/server/settings.ts';
 import {
 	SETUP_COOKIE,
@@ -27,8 +28,11 @@ import {
 } from '#lib/server/setup.ts';
 
 export const init: ServerInit = () => {
-	getServices();
+	const db = getDb();
 	startSetup({ store: getSettings(), source: process.env });
+	// Items from before multi-user support with no owner go to the first admin (see the 0005 migration).
+	const admin = firstAdmin(getEnv());
+	if (admin) adoptUnowned(db, admin);
 };
 
 /** The wizard before setup is complete: token link, then proof cookie, then owner session. */

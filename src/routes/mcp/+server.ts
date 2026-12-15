@@ -9,7 +9,7 @@ import { getServices } from '#lib/server/services.ts';
 const handler: RequestHandler = async ({ request }) => {
 	const auth = await authenticateMcpRequest(request);
 	if (!auth.ok) return mcpAuthErrorResponse(auth);
-	return handleMcpRequest(request, getServices());
+	return handleMcpRequest(request, getServices(auth.principal.subject));
 };
 
 export const GET = handler;

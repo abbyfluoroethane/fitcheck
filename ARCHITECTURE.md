@@ -1,6 +1,6 @@
 # fitcheck architecture
 
-fitcheck is a wardrobe catalog for one user. It has a web UI to add and edit clothes, and an MCP endpoint that lets Claude search the catalog and see the photos. Claude is the stylist. The app does not suggest outfits.
+fitcheck is a wardrobe catalog. Each user has their own closet. It has a web UI to add and edit clothes, and an MCP endpoint that lets Claude search the catalog and see the photos. Claude is the stylist. The app does not suggest outfits.
 
 ## Stack
 
@@ -90,13 +90,18 @@ Claude ───> /mcp (mcp-auth.ts) ──> mcp/server.ts ──> mcp/tools.ts 
 Rules:
 
 - The web UI and the MCP tools call only `ItemService` and `PhotoService`. They do not import `db/`.
-- Only `items.ts`, `photos.ts` and `settings.ts` use the database. `items.ts` writes `item`, `tag` and `item_tag`, and reads `photo`. `photos.ts` writes `photo` and the files, and reads `item`. `settings.ts` reads and writes `setting`.
-- Routes get the services from `getServices()`. Tests make services on a test database, or use the fakes.
+- Only `items.ts`, `photos.ts`, `settings.ts`, `users.ts` and `oauth.ts` use the database. `items.ts` writes `item`, `tag` and `item_tag`, and reads `photo`. `photos.ts` writes `photo` and the files, and reads `item`. `settings.ts` reads and writes `setting`. `users.ts` reads and writes `user`. `oauth.ts` reads and writes `mcp_grant`.
+- A service belongs to one user. Routes get the services of the signed-in user from `servicesOf(locals.user)`, and `/mcp` from `getServices(principal.subject)`. Every query of a service filters on its owner, so another user's id acts as an unknown id. Tests make services on a test database, or use the fakes.
 - Only `env.ts` reads `process.env`. `getBaseEnv()` gives the values that the server needs before the database opens. `getEnv()` adds the settings: each one from its env var, else from the `setting` table. An env var always wins. Server code does not use `$env`, because the import script and the tests run outside SvelteKit.
 
 ## Data model
 
-Five tables: `item`, `photo`, `tag`, `item_tag`, `setting`. The schema is `src/lib/server/db/schema.ts`. All columns are typed. There are no JSON columns.
+Seven tables: `user`, `item`, `photo`, `tag`, `item_tag`, `setting`, `mcp_grant`. The schema is `src/lib/server/db/schema.ts`. All columns are typed. There are no JSON columns.
+
+- `user` has one row per person who signed in. Its id is the Pocket ID `sub` ("dev" with the dev bypass).
+- `item.owner_id` and `tag.owner_id` name the user. They are not foreign keys: the items from before multi-user support can wait for their owner (`adoptUnowned`). Tag names are unique per owner.
+- `item.group_id` puts variants of one base item together: the same name, brand, model, category and section (`GROUP_FIELDS`), with their own color, size, photos, status and the rest. An item that is alone has its own id there. The item service keeps the group fields equal in a group.
+- `photo.cutout_path` is the PNG with the background removed, or null. The thumb and mcp copies come from the cutout when there is one. The original always stays.
 
 - Ids of items and photos are ULIDs.
 - Datetimes are ISO 8601 UTC text. Dates are `YYYY-MM-DD` text.
@@ -181,9 +186,10 @@ A builder does not change a contract in silence. If a change is necessary, make 
 
 ### Auth
 
-- Before setup is complete, `hooks.server.ts` sends every path to `/setup`, except the open paths in `setupGate` (`setup.ts`). The wizard needs the setup token from the server log, its proof cookie, or an owner session.
+- Before setup is complete, `hooks.server.ts` sends every path to `/setup`, except the open paths in `setupGate` (`setup.ts`). The wizard needs the setup token from the server log, its proof cookie, or an admin session.
 - After setup, `hooks.server.ts` requires a session for every path, except the paths in `isPublicPath`.
-- `/mcp` does its own auth (`mcp-auth.ts`): an access token from fitcheck's own OAuth server (`oauth.ts`), or the static token. `/oauth/register` and `/oauth/token` are public. `/oauth/authorize` needs the owner's session. See `docs/mcp-auth.md`.
+- The admins are the users in `OIDC_ALLOWED_SUBS` (`isAdmin` in `auth.ts`). With `OIDC_ALLOW_ANY_USER=1` other Pocket ID users can sign in too. Only admins change settings.
+- `/mcp` does its own auth (`mcp-auth.ts`): an access token from fitcheck's own OAuth server (`oauth.ts`), or the static token. `/oauth/register` and `/oauth/token` are public. `/oauth/authorize` needs a session. A connection sees the closet of the user who approved it. See `docs/mcp-auth.md`.
 - SvelteKit's cross-site form check is off (`vite.config.ts`). `hooks.server.ts` runs the same check (`csrf.ts`), except on `/oauth/token`, which takes form posts from Claude's servers.
 - `DEV_AUTH_BYPASS=1` skips both. The server refuses it when `NODE_ENV=production`.
 

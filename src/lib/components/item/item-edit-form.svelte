@@ -53,6 +53,7 @@
 	let quantity = $state(start.quantity);
 	let unit = $state<Unit>(start.unit);
 	let brand = $state(start.brand ?? '');
+	let model = $state(start.model ?? '');
 	let size = $state(start.size ?? '');
 	let fit = $state(start.fit ?? '');
 	let acquiredOn = $state(start.acquiredOn ?? '');
@@ -190,6 +191,7 @@
 			{tagsInUse}
 			{issues}
 			bind:brand
+			bind:model
 			bind:size
 			bind:fit
 			bind:acquiredOn

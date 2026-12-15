@@ -125,3 +125,63 @@ export async function unarchiveItem(services: Services, id: string): Promise<Ite
 	await mustGet(services, id);
 	return guard(undefined, () => services.items.unarchive(id));
 }
+
+/** Takes the item out of its variant group. It becomes a base item of its own. */
+export async function leaveGroup(services: Services, id: string): Promise<ItemActionResult> {
+	await mustGet(services, id);
+	return guard(undefined, () => services.items.leaveGroup(id));
+}
+
+/** Moves the item into the group of the item in the form field `targetId`. */
+export async function joinGroup(
+	services: Services,
+	id: string,
+	data: FormData
+): Promise<ItemActionResult> {
+	await mustGet(services, id);
+	const targetId = formText(data, 'targetId');
+	if (!targetId) return actionFailure([{ path: 'targetId', message: 'Choose an item first.' }]);
+	if (!(await services.items.get(targetId))) {
+		return actionFailure([{ path: 'targetId', message: 'That item is gone. Reload the page.' }]);
+	}
+	return guard(data, () => services.items.joinGroup(id, targetId));
+}
+
+/** Removes the background of a photo of the item, again from its original. */
+export async function removePhotoBackground(
+	services: Services,
+	id: string,
+	data: FormData
+): Promise<ItemActionResult> {
+	await mustGet(services, id);
+	return guard(undefined, async () => {
+		await services.photos.removeBackground(await ownPhotoId(services, id, data));
+	});
+}
+
+/** Puts the background of a photo back: the copies come from the original again. */
+export async function restorePhotoBackground(
+	services: Services,
+	id: string,
+	data: FormData
+): Promise<ItemActionResult> {
+	await mustGet(services, id);
+	return guard(undefined, async () => {
+		await services.photos.restoreBackground(await ownPhotoId(services, id, data));
+	});
+}
+
+/** Adds a variant of the item with the color and size of the form. Gives the new variant. */
+export async function addVariant(
+	services: Services,
+	id: string,
+	data: FormData
+): Promise<ItemActionResult> {
+	await mustGet(services, id);
+	return guard(data, () =>
+		services.items.addVariant(id, {
+			color: formText(data, 'color'),
+			size: formText(data, 'size') || null
+		})
+	);
+}

@@ -78,6 +78,7 @@
 	let colorSecondary = $state(start.colorSecondary ?? '');
 	let status = $state<Status>(STATUSES.find((value) => value === start.status) ?? DEFAULT_STATUS);
 	let brand = $state(start.brand ?? '');
+	let model = $state(start.model ?? '');
 	let size = $state(start.size ?? '');
 	let fit = $state(start.fit ?? '');
 	let acquiredOn = $state(start.acquiredOn ?? '');
@@ -88,7 +89,7 @@
 	let detailsOpen = $state(false);
 	onMount(() => {
 		// Open after a refused save that had details, else as the user left it.
-		const typed = [colorSecondary, brand, size, fit, acquiredOn, tags, notes].some(Boolean);
+		const typed = [colorSecondary, brand, model, size, fit, acquiredOn, tags, notes].some(Boolean);
 		detailsOpen =
 			typed ||
 			Object.keys(issues).some((key) => DETAIL_FIELDS.has(key)) ||
@@ -98,6 +99,7 @@
 		'colorSecondary',
 		'status',
 		'brand',
+		'model',
 		'size',
 		'fit',
 		'acquiredOn',
@@ -132,7 +134,7 @@
 		unitChoice = null;
 		colorSecondary = '';
 		status = DEFAULT_STATUS;
-		brand = size = fit = acquiredOn = tags = notes = '';
+		brand = model = size = fit = acquiredOn = tags = notes = '';
 		if (previewUrl) URL.revokeObjectURL(previewUrl);
 		previewUrl = null;
 		if (fileInput) fileInput.value = '';
@@ -325,6 +327,7 @@
 						{tagsInUse}
 						{issues}
 						bind:brand
+						bind:model
 						bind:size
 						bind:fit
 						bind:acquiredOn

@@ -17,14 +17,20 @@ import type { Services } from '../services';
 import {
 	issuesText,
 	toFilters,
+	toGroupRow,
 	toItemCreate,
 	toItemOutput,
 	toItemUpdate,
-	toSearchRow,
-	toSectionsOutput
+	toSectionsOutput,
+	toVariantCreate,
+	variantLabel
 } from './mappers';
 import {
+	addItemPhotoFromUrlShape,
+	addVariantShape,
 	archiveItemShape,
+	joinGroupShape,
+	leaveGroupShape,
 	contactSheetShape,
 	createItemShape,
 	getItemShape,
@@ -64,7 +70,7 @@ async function guard(name: string, run: () => Promise<CallToolResult>): Promise<
 	}
 }
 
-/** Registers all seven tools on a server. */
+/** Registers all tools on a server. */
 export function registerTools(server: McpServer, services: Services): void {
 	const { items, photos } = services;
 
@@ -73,19 +79,23 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'Search items',
 			description:
-				'Find clothes in the wardrobe by text, category, section, color, tag or status. ' +
-				'All filters combine with AND. Returns compact JSON rows: no images and no notes. ' +
-				'"total" is the count of all matches, "returned" is the count of rows in this result. ' +
-				'To see what items look like, pass the ids to contact_sheet (many items) or get_item (one item).',
+				'Find clothes in the wardrobe by text, category, section, color, size, tag or status. ' +
+				'All filters combine with AND. Results come as groups: one base item (name, brand, model, ' +
+				'category, section) with the variants that match (each variant has its own id, color, size and status). ' +
+				'Returns compact JSON: no images and no notes. "total_groups" is the count of all matching groups, ' +
+				'"returned" is the count of groups in this result. ' +
+				'To see what items look like, pass variant ids to contact_sheet (many items) or get_item (one item).',
 			inputSchema: searchItemsShape,
 			annotations: { readOnlyHint: true }
 		},
 		(input) =>
 			guard('search_items', async () => {
-				const found = await items.search(toFilters(input, input.limit));
-				const total = await items.count(toFilters(input));
+				const groups = await items.searchGroups(toFilters(input, input.limit));
+				const total = await items.countGroups(toFilters(input));
 				return {
-					content: [json({ total, returned: found.length, items: found.map(toSearchRow) })]
+					content: [
+						json({ total_groups: total, returned: groups.length, groups: groups.map(toGroupRow) })
+					]
 				};
 			})
 	);
@@ -150,7 +160,7 @@ export function registerTools(server: McpServer, services: Services): void {
 					}
 				}
 				const sheet = await photos.contactSheet(
-					found.map((item) => ({ itemId: item.id, name: item.name }))
+					found.map((item) => ({ itemId: item.id, name: variantLabel(item) }))
 				);
 				const lines = sheet.cells.map((cell) => `${cell.position}. ${cell.name} (${cell.itemId})`);
 				const noPhoto = sheet.cells.filter((cell) => !cell.hasPhoto).map((cell) => cell.position);
@@ -167,9 +177,11 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'Create item',
 			description:
-				'Add a new item to the wardrobe. Only category, section and name are required. ' +
+				'Add a new base item to the wardrobe. Only category, section and name are required. ' +
+				'Keep the name plain: the color goes in color, the brand in brand, the model in model. ' +
+				'For another color or size of an item that exists, use add_variant instead. ' +
 				'Use list_sections first to reuse a section name that exists. ' +
-				'Returns the new item as JSON. Abby adds photos in the web app. This tool cannot.',
+				'Returns the new item as JSON. To add a photo, use add_item_photo_from_url.',
 			inputSchema: createItemShape
 		},
 		(input) =>
@@ -185,6 +197,7 @@ export function registerTools(server: McpServer, services: Services): void {
 			title: 'Update item',
 			description:
 				'Change fields of one item. Give only the fields to change. Fields that are absent do not change. ' +
+				'category, section, name, brand and model are shared by all variants of the group: a change to one changes all of them. ' +
 				'"tags" replaces the full tag list. Returns the changed item as JSON.',
 			inputSchema: updateItemShape,
 			annotations: { idempotentHint: true }
@@ -201,7 +214,7 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'Archive item',
 			description:
-				'Archive an item that Abby no longer has. The item stays in the database and hides from search unless include_archived is true. ' +
+				'Archive an item that the user no longer has. The item stays in the database and hides from search unless include_archived is true. ' +
 				'There is no delete. Returns the archived item as JSON.',
 			inputSchema: archiveItemShape,
 			annotations: { idempotentHint: true }
@@ -235,6 +248,94 @@ export function registerTools(server: McpServer, services: Services): void {
 						})
 					]
 				};
+			})
+	);
+
+	server.registerTool(
+		'add_variant',
+		{
+			title: 'Add variant',
+			description:
+				'Add another color or size of an item that exists. The new variant joins the group of base_id and takes its ' +
+				'category, section, name, brand and model. Give only the fields of the variant: color, size, status and the rest. ' +
+				'Returns the new variant as JSON.',
+			inputSchema: addVariantShape
+		},
+		({ base_id, ...fields }) =>
+			guard('add_variant', async () => {
+				const item = await items.addVariant(base_id, toVariantCreate(fields));
+				return { content: [json(toItemOutput(item))] };
+			})
+	);
+
+	server.registerTool(
+		'join_group',
+		{
+			title: 'Join group',
+			description:
+				'Move an item into the group of another item, to nest two items that are the same thing in another color or size. ' +
+				'The moved item takes the category, section, name, brand and model of the target. Its color, size, photos, notes ' +
+				'and tags stay. Returns the moved item as JSON.',
+			inputSchema: joinGroupShape,
+			annotations: { idempotentHint: true }
+		},
+		(input) =>
+			guard('join_group', async () => {
+				const item = await items.joinGroup(input.id, input.target_id);
+				return { content: [json(toItemOutput(item))] };
+			})
+	);
+
+	server.registerTool(
+		'leave_group',
+		{
+			title: 'Leave group',
+			description:
+				'Take an item out of its group. It keeps all its fields and becomes a base item of its own. ' +
+				'Returns the item as JSON.',
+			inputSchema: leaveGroupShape,
+			annotations: { idempotentHint: true }
+		},
+		(input) =>
+			guard('leave_group', async () => {
+				const item = await items.leaveGroup(input.id);
+				return { content: [json(toItemOutput(item))] };
+			})
+	);
+
+	server.registerTool(
+		'add_item_photo_from_url',
+		{
+			title: 'Add photo from URL',
+			description:
+				'Download an image from a public web address (for example a product photo from a shop) and add it to an item. ' +
+				'The server removes the background when it can. Use a direct image address, not a page address. ' +
+				'Returns the item as JSON and the new photo as an image, so you can check it.',
+			inputSchema: addItemPhotoFromUrlShape
+		},
+		(input) =>
+			guard('add_item_photo_from_url', async () => {
+				const photo = await photos.saveFromUrl(input.id, input.url, {
+					makePrimary: input.make_primary,
+					removeBackground: input.remove_background
+				});
+				const item = await items.get(input.id);
+				if (!item) throw new NotFoundError('item', input.id);
+				const notes: string[] = [];
+				if (input.remove_background && photos.canRemoveBackground() && !photo.hasCutout) {
+					notes.push('The background removal failed. The photo keeps its background.');
+				}
+				const content: CallToolResult['content'] = [
+					json({
+						...toItemOutput(item),
+						new_photo_id: photo.id,
+						background_removed: photo.hasCutout
+					})
+				];
+				if (notes.length > 0) content.push(text(notes.join(' ')));
+				const image = photo.isPrimary ? await photos.readMcpJpeg(item.id) : null;
+				if (image) content.push(jpeg(image));
+				return { content };
 			})
 	);
 }

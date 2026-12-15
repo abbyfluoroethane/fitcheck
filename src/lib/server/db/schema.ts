@@ -14,15 +14,43 @@ import {
 import { CATEGORIES, STATUSES } from '../../shared/types';
 import { UNITS } from '../../shared/units';
 
+/**
+ * One row per person who signed in. The id is the Pocket ID user id (`sub`), "dev" with
+ * DEV_AUTH_BYPASS=1. Every item belongs to one user. A user sees only their own items.
+ */
+export const user = sqliteTable('user', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	email: text('email'),
+	createdAt: text('created_at').notNull(),
+	lastSeenAt: text('last_seen_at').notNull()
+});
+
+export type UserRow = typeof user.$inferSelect;
+
 export const item = sqliteTable(
 	'item',
 	{
 		/** ULID. */
 		id: text('id').primaryKey(),
+		/**
+		 * The user who owns the item (user.id). Not a foreign key: an item can exist before its
+		 * owner signs in for the first time (see adoptUnowned in items.ts). '' means no owner yet.
+		 */
+		ownerId: text('owner_id').notNull().default(''),
+		/**
+		 * The variant group. Items with the same group id are variants of one base item: the same
+		 * name, brand, model, category and section, with their own color, size, photos and status.
+		 * An item that is alone has its own id here. The item service keeps the shared fields equal
+		 * in a group.
+		 */
+		groupId: text('group_id').notNull().default(''),
 		category: text('category', { enum: CATEGORIES }).notNull(),
 		section: text('section').notNull(),
 		name: text('name').notNull(),
 		brand: text('brand'),
+		/** The model or product line, for example "724" or "Polley". */
+		model: text('model'),
 		color: text('color').notNull().default(''),
 		colorSecondary: text('color_secondary'),
 		size: text('size'),
@@ -39,8 +67,9 @@ export const item = sqliteTable(
 		updatedAt: text('updated_at').notNull()
 	},
 	(table) => [
-		index('item_category_section_idx').on(table.category, table.section),
+		index('item_owner_category_section_idx').on(table.ownerId, table.category, table.section),
 		index('item_status_idx').on(table.status),
+		index('item_group_idx').on(table.groupId),
 		check(
 			'item_category_check',
 			sql`${table.category} in ('tops', 'bottoms', 'dresses_skirts', 'outerwear', 'shoes', 'underwear', 'sleep_lounge', 'accessories')`
@@ -61,6 +90,11 @@ export const photo = sqliteTable(
 		originalPath: text('original_path').notNull(),
 		thumbPath: text('thumb_path').notNull(),
 		mcpPath: text('mcp_path').notNull(),
+		/**
+		 * The original with its background removed (PNG), or null. When it is set, the thumb and
+		 * mcp copies are made from it. The original stays, so the cutout can be undone.
+		 */
+		cutoutPath: text('cutout_path'),
 		isPrimary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
 		createdAt: text('created_at').notNull()
 	},
@@ -73,11 +107,17 @@ export const photo = sqliteTable(
 	]
 );
 
-export const tag = sqliteTable('tag', {
-	id: integer('id').primaryKey({ autoIncrement: true }),
-	/** Lowercase, trimmed. */
-	name: text('name').notNull().unique()
-});
+export const tag = sqliteTable(
+	'tag',
+	{
+		id: integer('id').primaryKey({ autoIncrement: true }),
+		/** The user who owns the tag (user.id). Each user has their own tags. */
+		ownerId: text('owner_id').notNull().default(''),
+		/** Lowercase, trimmed. */
+		name: text('name').notNull()
+	},
+	(table) => [uniqueIndex('tag_owner_name_idx').on(table.ownerId, table.name)]
+);
 
 export const itemTag = sqliteTable(
 	'item_tag',
