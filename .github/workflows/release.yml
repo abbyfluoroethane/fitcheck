@@ -76,6 +76,7 @@ jobs:
           docker run -d --name smoke -p 3000:3000 \
             -e ORIGIN=http://localhost:3000 \
             -e MCP_API_TOKEN=smoke-test-token \
+            -e OIDC_ALLOWED_SUBS=smoke-admin \
             fitcheck:smoke
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:3000/healthz; then break; fi
