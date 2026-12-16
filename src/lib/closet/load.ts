@@ -30,6 +30,8 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		category: state.category ?? undefined,
 		section: state.section ?? undefined,
 		color: state.color ?? undefined,
+		sizeSystem: state.sizeSystem ?? undefined,
+		size: state.size ?? undefined,
 		tag: state.tag ?? undefined,
 		status: state.status ?? undefined,
 		includeArchived: state.archived

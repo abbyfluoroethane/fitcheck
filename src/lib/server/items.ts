@@ -37,7 +37,8 @@ import {
 } from '../shared/types';
 import { schema, type Db } from './db';
 import { NotFoundError, ValidationError } from './errors';
-import { parseOrThrow } from './validate';
+import { parseOrThrow, sizeOrThrow } from './validate';
+import { compareSizes, sizeFilterValues } from '../shared/sizes';
 
 export interface ItemService {
 	/**
@@ -111,7 +112,7 @@ export interface ItemService {
 	listColors(): Promise<string[]>;
 
 	/**
-	 * Lists the different brands, sizes and fits of the items that are not archived, A to Z.
+	 * Lists the different brands and fits of the items that are not archived, A to Z.
 	 * Values that differ only in case show one time. For the combobox hints of the forms.
 	 */
 	listFieldValues(): Promise<FieldValues>;
@@ -238,8 +239,17 @@ function filterConditions(ownerId: string, filters: ItemFiltersParsed): SQL[] {
 			sql`(${like(item.color, pattern)} or ${like(sql`coalesce(${item.colorSecondary}, '')`, pattern)})`
 		);
 	}
+	if (filters.sizeSystem) conditions.push(eq(item.sizeSystem, filters.sizeSystem));
 	if (filters.size) {
-		conditions.push(sql`lower(coalesce(${item.size}, '')) = ${filters.size.toLowerCase()}`);
+		const values = filters.sizeSystem
+			? sizeFilterValues(filters.size, filters.sizeSystem)
+			: sizeFilterValues(filters.size);
+		conditions.push(
+			sql`lower(coalesce(${item.size}, '')) in (${sql.join(
+				values.map((value) => sql`${value}`),
+				sql`, `
+			)})`
+		);
 	}
 	if (filters.tag) {
 		conditions.push(
@@ -331,13 +341,9 @@ function toItem(detail: ItemDetail): Item {
 	return rest;
 }
 
-/** Variants in group order: main color A to Z, then size, then id. */
-function compareVariants(a: Item, b: Item): number {
-	return (
-		a.color.localeCompare(b.color) ||
-		(a.size ?? '').localeCompare(b.size ?? '', undefined, { numeric: true }) ||
-		a.id.localeCompare(b.id)
-	);
+/** Variants in group order: main color A to Z, then size small to large, then id. */
+export function compareVariants(a: Item, b: Item): number {
+	return a.color.localeCompare(b.color) || compareSizes(a, b) || a.id.localeCompare(b.id);
 }
 
 /** The group fields of a row, for a write to the other items of its group. */
@@ -529,6 +535,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 
 		create(input: ItemCreate) {
 			const data = parseOrThrow(itemCreateSchema, input);
+			const sized = sizeOrThrow(data.category, data.section, data);
 			return db.transaction((tx) => {
 				const id = newId();
 				const stamp = nextTime();
@@ -544,7 +551,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						model: data.model ?? null,
 						color: data.color,
 						colorSecondary: data.colorSecondary ?? null,
-						size: data.size ?? null,
+						...sized,
 						fit: data.fit ?? null,
 						quantity: data.quantity,
 						unit: data.unit ?? defaultUnit(data.category, data.section),
@@ -566,11 +573,20 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 			return db.transaction((tx) => {
 				const row = loadRow(tx, id);
 				if (!row) throw new NotFoundError('item', id);
-				const { tags, ...fields } = data;
+				const { tags, sizeSystem, size, sizeWidth, ...fields } = data;
 				const changes: Partial<typeof item.$inferInsert> = {};
 				for (const [key, value] of Object.entries(fields)) {
 					if (value !== undefined) Object.assign(changes, { [key]: value });
 				}
+				Object.assign(
+					changes,
+					sizeOrThrow(
+						fields.category ?? row.category,
+						fields.section ?? row.section,
+						{ sizeSystem, size, sizeWidth },
+						row
+					)
+				);
 				if (fields.category !== undefined || fields.section !== undefined) {
 					changes.section = canonicalSection(
 						fields.category ?? row.category,
@@ -659,13 +675,12 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 
 		listFieldValues() {
 			const rows = db
-				.select({ brand: item.brand, size: item.size, fit: item.fit })
+				.select({ brand: item.brand, fit: item.fit })
 				.from(item)
 				.where(and(mine, isNull(item.archivedAt)))
 				.all();
 			return {
 				brands: distinctValues(rows.map((row) => row.brand)),
-				sizes: distinctValues(rows.map((row) => row.size)),
 				fits: distinctValues(rows.map((row) => row.fit))
 			};
 		},
@@ -713,6 +728,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 			return db.transaction((tx) => {
 				const base = loadRow(tx, baseId);
 				if (!base) throw new NotFoundError('item', baseId);
+				const sized = sizeOrThrow(base.category, base.section, data);
 				const id = newId();
 				const stamp = nextTime();
 				tx.insert(item)
@@ -723,7 +739,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						...groupFieldsOf(base),
 						color: data.color,
 						colorSecondary: data.colorSecondary ?? null,
-						size: data.size ?? null,
+						...sized,
 						fit: data.fit ?? null,
 						quantity: data.quantity,
 						unit: data.unit ?? base.unit,

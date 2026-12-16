@@ -3,7 +3,7 @@
 	// one swatch per color and the sizes in one chip.
 	import { COLOR_SWATCHES, colorLabel, isColor } from '../../shared/colors';
 	import type { Item } from '../../shared/types';
-	import { distinctInOrder, sortSizes } from '../../closet/variants';
+	import { distinctInOrder, sizeLabels } from '../../closet/variants';
 	import { cn } from '../../utils';
 
 	let { variants, class: className }: { variants: Item[]; class?: string } = $props();
@@ -12,7 +12,7 @@
 	const MAX_SWATCHES = 5;
 
 	const colors = $derived(distinctInOrder(variants.map((entry) => entry.color)));
-	const sizes = $derived(sortSizes(distinctInOrder(variants.map((entry) => entry.size))));
+	const sizes = $derived(sizeLabels(variants));
 	const single = $derived(colors.length === 1);
 </script>
 

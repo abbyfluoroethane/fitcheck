@@ -12,6 +12,7 @@ import {
 	uniqueIndex
 } from 'drizzle-orm/sqlite-core';
 import { CATEGORIES, STATUSES } from '../../shared/types';
+import { SIZE_SYSTEMS, SIZE_WIDTHS } from '../../shared/sizes';
 import { UNITS } from '../../shared/units';
 
 /**
@@ -53,7 +54,12 @@ export const item = sqliteTable(
 		model: text('model'),
 		color: text('color').notNull().default(''),
 		colorSecondary: text('color_secondary'),
+		/** A key of SIZE_SYSTEMS (src/lib/shared/sizes.ts). Null: no size. */
+		sizeSystem: text('size_system', { enum: SIZE_SYSTEMS }),
+		/** The size in the spelling of its system's list. Free text for the system "other". */
 		size: text('size'),
+		/** Shoes only: a key of SIZE_WIDTHS. Null: a regular width. */
+		sizeWidth: text('size_width', { enum: SIZE_WIDTHS }),
 		fit: text('fit'),
 		/** 1 or more. */
 		quantity: integer('quantity').notNull().default(1),

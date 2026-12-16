@@ -3,6 +3,7 @@
 
 import { z } from 'zod';
 import { ALL_COLORS } from '../../shared/colors';
+import { SIZE_SYSTEMS, SIZE_WIDTHS } from '../../shared/sizes';
 import { MAX_QUANTITY, UNITS } from '../../shared/units';
 import { CATEGORIES, MAX_SEARCH_LIMIT, STATUSES } from '../../shared/types';
 import { CONTACT_SHEET_MAX_ITEMS } from '../photos';
@@ -36,7 +37,16 @@ export const filterShape = {
 	category: category.optional(),
 	section: z.string().optional().describe('Section name, for example "Leggings"'),
 	color: color.optional().describe('Matches the main or the secondary color'),
-	size: z.string().optional().describe('Exact size, ignore case, for example "XL"'),
+	size_system: z
+		.enum(SIZE_SYSTEMS)
+		.optional()
+		.describe('Only sizes of this size system. list_sections lists the systems'),
+	size: z
+		.string()
+		.optional()
+		.describe(
+			'A size, for example "XL" or "22W". With no size_system it matches that size in every system'
+		),
 	tag: z.string().optional().describe('Exact tag name'),
 	status: status.optional(),
 	include_archived: z.boolean().default(false).describe('Also show archived items')
@@ -70,7 +80,27 @@ const variantFields = {
 			'Main color, from the palette. Use multicolor for prints and a denim_ wash for denim. Empty string clears it'
 		),
 	color_secondary: color.nullable().optional().describe('Second color, from the palette, or null'),
-	size: z.string().nullable().optional(),
+	size_system: z
+		.enum(SIZE_SYSTEMS)
+		.nullable()
+		.optional()
+		.describe(
+			'The size system. list_sections gives the systems of each category with their sizes. Null clears the size'
+		),
+	size: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			'A size of the size_system, for example "2XL", "22", "22W", "13.5", "38DD" or "32x30". ' +
+				'Free text for the system "other". Not needed for "one_size". ' +
+				'With no size_system, the server reads the text and picks a system'
+		),
+	size_width: z
+		.enum(SIZE_WIDTHS)
+		.nullable()
+		.optional()
+		.describe('Shoes only. Null is a regular width'),
 	fit: z.string().nullable().optional().describe('How the item fits, free text'),
 	quantity: z
 		.number()

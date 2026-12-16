@@ -34,6 +34,7 @@
 	} from '#lib/shared/types.ts';
 	import { defaultUnit, isUnit, type Unit } from '#lib/shared/units.ts';
 	import { itemUrl } from '#lib/shell/nav.ts';
+	import { clearChoice, sizeFieldsFromPost, type PickerState } from '#lib/item-form/size-picker.ts';
 	import PhotoPicker from './photo-picker.svelte';
 	import { startSectionChoice } from './section-choice';
 
@@ -79,7 +80,9 @@
 	let status = $state<Status>(STATUSES.find((value) => value === start.status) ?? DEFAULT_STATUS);
 	let brand = $state(start.brand ?? '');
 	let model = $state(start.model ?? '');
-	let size = $state(start.size ?? '');
+	/** The size picker. Undefined until it starts. Cleared for the next item. */
+	let sizeState = $state<PickerState | undefined>(undefined);
+	const sizeStart = sizeFieldsFromPost(start);
 	let fit = $state(start.fit ?? '');
 	let acquiredOn = $state(start.acquiredOn ?? '');
 	let tags = $state(start.tags ?? '');
@@ -89,7 +92,9 @@
 	let detailsOpen = $state(false);
 	onMount(() => {
 		// Open after a refused save that had details, else as the user left it.
-		const typed = [colorSecondary, brand, model, size, fit, acquiredOn, tags, notes].some(Boolean);
+		const typed = [colorSecondary, brand, model, start.size, fit, acquiredOn, tags, notes].some(
+			Boolean
+		);
 		detailsOpen =
 			typed ||
 			Object.keys(issues).some((key) => DETAIL_FIELDS.has(key)) ||
@@ -100,7 +105,9 @@
 		'status',
 		'brand',
 		'model',
+		'sizeSystem',
 		'size',
+		'sizeWidth',
 		'fit',
 		'acquiredOn',
 		'tags',
@@ -134,7 +141,9 @@
 		unitChoice = null;
 		colorSecondary = '';
 		status = DEFAULT_STATUS;
-		brand = model = size = fit = acquiredOn = tags = notes = '';
+		brand = model = fit = acquiredOn = tags = notes = '';
+		// Keep the size system for the next item, clear the size.
+		if (sizeState) sizeState = clearChoice(sizeState);
 		if (previewUrl) URL.revokeObjectURL(previewUrl);
 		previewUrl = null;
 		if (fileInput) fileInput.value = '';
@@ -323,12 +332,16 @@
 
 					<ItemDetailFields
 						idPrefix="add"
+						{category}
+						section={sectionText}
+						{sizeStart}
 						{fieldValues}
 						{tagsInUse}
 						{issues}
+						disabled={saving !== null}
+						bind:sizeState
 						bind:brand
 						bind:model
-						bind:size
 						bind:fit
 						bind:acquiredOn
 						bind:tags

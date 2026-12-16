@@ -1,8 +1,15 @@
 // The closet state lives in the URL:
-// /closet?category=&section=&color=&tag=&status=&photo=none&q=&archived=1
+// /closet?category=&section=&color=&sizeSystem=&size=&tag=&status=&photo=none&q=&archived=1
 // These plain functions map the URL to a state and back. Client and server.
 
 import { colorLabel } from '../shared/colors';
+import {
+	SIZE_SYSTEM_LABELS,
+	formatSize,
+	isSizeSystem,
+	sizeValues,
+	type SizeSystem
+} from '../shared/sizes';
 import {
 	CATEGORIES,
 	CATEGORY_LABELS,
@@ -18,6 +25,10 @@ export interface ClosetState {
 	category: Category | null;
 	section: string | null;
 	color: string | null;
+	/** Only sizes of this system. */
+	sizeSystem: SizeSystem | null;
+	/** One size of `sizeSystem`. Only with a system that has a list (sizeValues). */
+	size: string | null;
 	tag: string | null;
 	status: Status | null;
 	/** True shows only items with no photo. The URL has photo=none. */
@@ -38,10 +49,15 @@ const text = (params: URLSearchParams, name: string, max: number): string | null
 export function parseClosetState(params: URLSearchParams): ClosetState {
 	const category = params.get('category');
 	const status = params.get('status');
+	const sizeSystem = params.get('sizeSystem');
+	const system = isSizeSystem(sizeSystem) ? sizeSystem : null;
+	const size = text(params, 'size', 40);
 	return {
 		category: CATEGORIES.find((name) => name === category) ?? null,
 		section: text(params, 'section', 80),
 		color: text(params, 'color', 60),
+		sizeSystem: system,
+		size: system && size && sizeValues(system).includes(size) ? size : null,
 		tag: text(params, 'tag', 40)?.toLowerCase() ?? null,
 		status: STATUSES.find((name) => name === status) ?? null,
 		noPhoto: params.get('photo') === 'none',
@@ -56,6 +72,8 @@ export function closetUrl(state: Partial<ClosetState> = {}): string {
 	if (state.category) params.set('category', state.category);
 	if (state.section) params.set('section', state.section);
 	if (state.color) params.set('color', state.color);
+	if (state.sizeSystem) params.set('sizeSystem', state.sizeSystem);
+	if (state.sizeSystem && state.size) params.set('size', state.size);
 	if (state.tag) params.set('tag', state.tag);
 	if (state.status) params.set('status', state.status);
 	if (state.noPhoto) params.set('photo', 'none');
@@ -71,6 +89,8 @@ export function clearFilters(state: ClosetState): ClosetState {
 		category: state.category,
 		section: null,
 		color: null,
+		sizeSystem: null,
+		size: null,
 		tag: null,
 		status: null,
 		noPhoto: false,
@@ -88,7 +108,7 @@ export function activeFilterCount(state: ClosetState): number {
 export const hasFilters = (state: ClosetState) => state.q !== null || activeFilterCount(state) > 0;
 
 export interface ActiveFilter {
-	key: 'section' | 'color' | 'tag' | 'status' | 'noPhoto' | 'archived';
+	key: 'section' | 'color' | 'size' | 'tag' | 'status' | 'noPhoto' | 'archived';
 	label: string;
 	/** The state with this one filter removed. */
 	without: ClosetState;
@@ -104,6 +124,14 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 			key: 'color',
 			label: `Color: ${colorLabel(state.color)}`,
 			without: { ...state, color: null }
+		});
+	if (state.sizeSystem)
+		out.push({
+			key: 'size',
+			label: state.size
+				? `Size: ${formatSize({ sizeSystem: state.sizeSystem, size: state.size, sizeWidth: null }, 'short')}`
+				: `Size: ${SIZE_SYSTEM_LABELS[state.sizeSystem]}`,
+			without: { ...state, sizeSystem: null, size: null }
 		});
 	if (state.tag)
 		out.push({ key: 'tag', label: `Tag: ${state.tag}`, without: { ...state, tag: null } });

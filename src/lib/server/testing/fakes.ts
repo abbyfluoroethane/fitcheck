@@ -5,7 +5,8 @@
 // The fake photo service does no image work. Every image it returns is TINY_JPEG.
 
 import { defaultUnit } from '../../shared/units';
-import { distinctValues } from '../items';
+import { compareVariants, distinctValues } from '../items';
+import { sizeFilterValues } from '../../shared/sizes';
 import { ulid } from 'ulid';
 import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../../shared/sections';
 import {
@@ -34,7 +35,7 @@ import {
 	type PhotoService
 } from '../photos';
 import type { Services } from '../services';
-import { parseOrThrow } from '../validate';
+import { parseOrThrow, sizeOrThrow } from '../validate';
 
 /** A valid 8 x 8 px JPEG. */
 export const TINY_JPEG = Buffer.from(
@@ -81,10 +82,6 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 		tags: [...stored.tags],
 		primaryPhotoId: photosOf(stored.id).find((photo) => photo.isPrimary)?.id ?? null
 	});
-	const compareVariants = (a: Item, b: Item) =>
-		a.color.localeCompare(b.color) ||
-		(a.size ?? '').localeCompare(b.size ?? '', undefined, { numeric: true }) ||
-		a.id.localeCompare(b.id);
 	const siblingsOf = (stored: StoredItem): StoredItem[] =>
 		[...items.values()].filter(
 			(other) => other.groupId === stored.groupId && other.id !== stored.id
@@ -123,7 +120,13 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			!has(stored.colorSecondary, filters.color)
 		)
 			return false;
-		if (filters.size && (stored.size ?? '').toLowerCase() !== filters.size.toLowerCase())
+		if (filters.sizeSystem && stored.sizeSystem !== filters.sizeSystem) return false;
+		if (
+			filters.size &&
+			!sizeFilterValues(filters.size, filters.sizeSystem).includes(
+				(stored.size ?? '').toLowerCase()
+			)
+		)
 			return false;
 		if (filters.tag && !stored.tags.includes(filters.tag)) return false;
 		if (filters.text) {
@@ -181,6 +184,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 		create(input) {
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(itemCreateSchema, input);
+				const sized = sizeOrThrow(parsed.category, parsed.section, parsed);
 				const time = now();
 				const id = ulid();
 				const stored: StoredItem = {
@@ -193,7 +197,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					model: parsed.model ?? null,
 					color: parsed.color,
 					colorSecondary: parsed.colorSecondary ?? null,
-					size: parsed.size ?? null,
+					...sized,
 					fit: parsed.fit ?? null,
 					quantity: parsed.quantity,
 					unit: parsed.unit ?? defaultUnit(parsed.category, parsed.section),
@@ -213,10 +217,17 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(itemUpdateSchema, patch);
 				const stored = mustGet(id);
-				const { tags, ...fields } = parsed;
+				const { tags, sizeSystem, size, sizeWidth, ...fields } = parsed;
+				const sized = sizeOrThrow(
+					fields.category ?? stored.category,
+					fields.section ?? stored.section,
+					{ sizeSystem, size, sizeWidth },
+					stored
+				);
 				for (const [key, value] of Object.entries(fields)) {
 					if (value !== undefined) (stored as unknown as Record<string, unknown>)[key] = value;
 				}
+				Object.assign(stored, sized);
 				stored.section = canonicalSection(stored.category, stored.section);
 				if (tags) stored.tags = cleanTags(tags);
 				stored.updatedAt = now();
@@ -296,7 +307,6 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			const rows = live();
 			return Promise.resolve({
 				brands: distinctValues(rows.map((row) => row.brand)),
-				sizes: distinctValues(rows.map((row) => row.size)),
 				fits: distinctValues(rows.map((row) => row.fit))
 			});
 		},
@@ -337,6 +347,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(variantCreateSchema, input);
 				const base = mustGet(baseId);
+				const sized = sizeOrThrow(base.category, base.section, parsed);
 				const time = now();
 				const stored: StoredItem = {
 					id: ulid(),
@@ -348,7 +359,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					model: base.model,
 					color: parsed.color,
 					colorSecondary: parsed.colorSecondary ?? null,
-					size: parsed.size ?? null,
+					...sized,
 					fit: parsed.fit ?? null,
 					quantity: parsed.quantity,
 					unit: parsed.unit ?? base.unit,

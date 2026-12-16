@@ -6,6 +6,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { parseLegacySize } from '../../shared/sizes';
+import type { Category } from '../../shared/types';
 import { getBaseEnv } from '../env';
 import * as schema from './schema';
 
@@ -35,7 +37,36 @@ export function openDb(file: string, migrationsDir: string = getBaseEnv().migrat
 		);
 	}
 	sqlite.pragma('foreign_keys = ON');
+	backfillSizes(sqlite);
 	return db;
+}
+
+/**
+ * Gives a size system to each size from before size systems (the 0006 migration). It reads the
+ * text with parseLegacySize, the same rule the services use for a size with no system. Text that
+ * it cannot read becomes the system "other", unchanged. Runs at each open, and does nothing
+ * when every size has a system.
+ */
+export function backfillSizes(sqlite: Database.Database): number {
+	// A database migrated only part of the way (tests of older migrations) has no column yet.
+	const columns = sqlite.pragma('table_info(item)') as { name: string }[];
+	if (!columns.some((column) => column.name === 'size_system')) return 0;
+	const rows = sqlite
+		.prepare(
+			'select id, category, section, size from item where size_system is null and size is not null'
+		)
+		.all() as { id: string; category: Category; section: string; size: string }[];
+	if (rows.length === 0) return 0;
+	const update = sqlite.prepare(
+		'update item set size_system = ?, size = ?, size_width = ? where id = ?'
+	);
+	sqlite.transaction(() => {
+		for (const row of rows) {
+			const fields = parseLegacySize(row.category, row.section, row.size);
+			update.run(fields.sizeSystem, fields.size, fields.sizeWidth, row.id);
+		}
+	})();
+	return rows.length;
 }
 
 let shared: Db | null = null;

@@ -3,7 +3,7 @@
 
 import { NotFoundError, ValidationError, type ValidationIssue } from '../server/errors';
 import type { Services } from '../server/services';
-import type { ItemDetail } from '../shared/types';
+import type { ItemDetail, VariantCreate } from '../shared/types';
 import { formText, formValues, itemUpdateFromForm, type FormIssue } from './form';
 
 export type ActionFailure = {
@@ -181,7 +181,9 @@ export async function addVariant(
 	return guard(data, () =>
 		services.items.addVariant(id, {
 			color: formText(data, 'color'),
-			size: formText(data, 'size') || null
+			sizeSystem: (formText(data, 'sizeSystem') || null) as VariantCreate['sizeSystem'],
+			size: formText(data, 'size') || null,
+			sizeWidth: (formText(data, 'sizeWidth') || null) as VariantCreate['sizeWidth']
 		})
 	);
 }
