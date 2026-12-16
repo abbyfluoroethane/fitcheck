@@ -1,11 +1,15 @@
 <script lang="ts">
-	// The optional details of an item: the size (SizePicker), brand, model and fit (comboboxes with
-	// the values already in use), the acquired date, tags with hints, and notes. The add form shows them under "More
-	// details". The edit form shows them in place.
+	// The optional details of an item: the size (SizePicker), the style (StylePicker), brand (a
+	// combobox with the brands already in use), model, fit notes, the acquired date, tags with
+	// hints, and notes. The add form shows them under "More details". The edit form shows them in
+	// place.
 	import type { SizeFields } from '../../shared/sizes';
 	import type { Category, FieldValues, TagCount } from '../../shared/types';
+	import { FIT_NOTES_MAX } from '../../shared/styles';
 	import type { PickerState } from '../../item-form/size-picker';
+	import type { StyleStart, StyleState } from '../../item-form/style-picker';
 	import SizePicker from '../shared/size-picker.svelte';
+	import StylePicker from '../shared/style-picker.svelte';
 	import { Button } from '../ui/button';
 	import * as Field from '../ui/field';
 	import { Input } from '../ui/input';
@@ -18,14 +22,16 @@
 		category,
 		section,
 		sizeStart,
+		styleStart,
 		fieldValues,
 		tagsInUse,
 		issues = {},
 		disabled = false,
 		sizeState = $bindable(),
+		styleState = $bindable(),
 		brand = $bindable(''),
 		model = $bindable(''),
-		fit = $bindable(''),
+		fitNotes = $bindable(''),
 		acquiredOn = $bindable(''),
 		tags = $bindable(''),
 		notes = $bindable('')
@@ -35,14 +41,17 @@
 		section: string;
 		/** The size the picker starts with. */
 		sizeStart: SizeFields;
+		/** The style values the picker starts with. */
+		styleStart: StyleStart;
 		fieldValues: FieldValues;
 		tagsInUse: TagCount[];
 		issues?: Record<string, string>;
 		disabled?: boolean;
 		sizeState?: PickerState;
+		styleState?: StyleState;
 		brand?: string;
 		model?: string;
-		fit?: string;
+		fitNotes?: string;
 		acquiredOn?: string;
 		tags?: string;
 		notes?: string;
@@ -63,7 +72,17 @@
 	bind:picked={sizeState}
 />
 
-<div class="grid gap-6 sm:grid-cols-3">
+<StylePicker
+	{idPrefix}
+	{category}
+	{section}
+	start={styleStart}
+	{issues}
+	{disabled}
+	bind:picked={styleState}
+/>
+
+<div class="grid gap-6 sm:grid-cols-2">
 	<Field.Field data-invalid={issues.brand ? true : undefined}>
 		<Field.Label for={id('brand')}>Brand</Field.Label>
 		<Combobox
@@ -92,22 +111,21 @@
 		/>
 		<Field.Error errors={fieldErrors(issues.model)} />
 	</Field.Field>
-
-	<Field.Field data-invalid={issues.fit ? true : undefined}>
-		<Field.Label for={id('fit')}>Fit</Field.Label>
-		<Combobox
-			id={id('fit')}
-			name="fit"
-			bind:value={fit}
-			options={fieldValues.fits}
-			placeholder="Choose a fit"
-			searchPlaceholder="Search or type a new fit"
-			invalid={Boolean(issues.fit)}
-			clearable
-		/>
-		<Field.Error errors={fieldErrors(issues.fit)} />
-	</Field.Field>
 </div>
+
+<Field.Field data-invalid={issues.fitNotes ? true : undefined}>
+	<Field.Label for={id('fit-notes')}>Fit notes</Field.Label>
+	<Textarea
+		id={id('fit-notes')}
+		name="fitNotes"
+		rows={2}
+		maxlength={FIT_NOTES_MAX}
+		bind:value={fitNotes}
+		aria-invalid={issues.fitNotes ? true : undefined}
+	/>
+	<Field.Description>What the style fields do not cover.</Field.Description>
+	<Field.Error errors={fieldErrors(issues.fitNotes)} />
+</Field.Field>
 
 <Field.Field data-invalid={issues.acquiredOn ? true : undefined} class="sm:max-w-56">
 	<Field.Label for={id('acquired')}>Acquired on</Field.Label>

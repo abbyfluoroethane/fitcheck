@@ -35,6 +35,13 @@
 	import { defaultUnit, isUnit, type Unit } from '#lib/shared/units.ts';
 	import { itemUrl } from '#lib/shell/nav.ts';
 	import { clearChoice, sizeFieldsFromPost, type PickerState } from '#lib/item-form/size-picker.ts';
+	import {
+		emptyStyle,
+		hasStyle,
+		styleStateFrom,
+		type StyleState
+	} from '#lib/item-form/style-picker.ts';
+	import { STYLE_FIELDS } from '#lib/shared/styles.ts';
 	import PhotoPicker from './photo-picker.svelte';
 	import { startSectionChoice } from './section-choice';
 
@@ -83,7 +90,9 @@
 	/** The size picker. Undefined until it starts. Cleared for the next item. */
 	let sizeState = $state<PickerState | undefined>(undefined);
 	const sizeStart = sizeFieldsFromPost(start);
-	let fit = $state(start.fit ?? '');
+	/** The style picker. Starts from the posted values after a refused save. */
+	let styleState = $state<StyleState>(styleStateFrom(start));
+	let fitNotes = $state(start.fitNotes ?? '');
 	let acquiredOn = $state(start.acquiredOn ?? '');
 	let tags = $state(start.tags ?? '');
 	let notes = $state(start.notes ?? '');
@@ -92,9 +101,9 @@
 	let detailsOpen = $state(false);
 	onMount(() => {
 		// Open after a refused save that had details, else as the user left it.
-		const typed = [colorSecondary, brand, model, start.size, fit, acquiredOn, tags, notes].some(
-			Boolean
-		);
+		const typed =
+			hasStyle(styleState) ||
+			[colorSecondary, brand, model, start.size, fitNotes, acquiredOn, tags, notes].some(Boolean);
 		detailsOpen =
 			typed ||
 			Object.keys(issues).some((key) => DETAIL_FIELDS.has(key)) ||
@@ -108,7 +117,8 @@
 		'sizeSystem',
 		'size',
 		'sizeWidth',
-		'fit',
+		...STYLE_FIELDS,
+		'fitNotes',
 		'acquiredOn',
 		'tags',
 		'notes'
@@ -141,7 +151,8 @@
 		unitChoice = null;
 		colorSecondary = '';
 		status = DEFAULT_STATUS;
-		brand = model = fit = acquiredOn = tags = notes = '';
+		brand = model = fitNotes = acquiredOn = tags = notes = '';
+		styleState = emptyStyle();
 		// Keep the size system for the next item, clear the size.
 		if (sizeState) sizeState = clearChoice(sizeState);
 		if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -335,14 +346,16 @@
 						{category}
 						section={sectionText}
 						{sizeStart}
+						styleStart={start}
 						{fieldValues}
 						{tagsInUse}
 						{issues}
 						disabled={saving !== null}
 						bind:sizeState
+						bind:styleState
 						bind:brand
 						bind:model
-						bind:fit
+						bind:fitNotes
 						bind:acquiredOn
 						bind:tags
 						bind:notes

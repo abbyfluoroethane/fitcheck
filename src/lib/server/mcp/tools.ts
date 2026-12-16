@@ -80,9 +80,10 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'Search items',
 			description:
-				'Find clothes in the wardrobe by text, category, section, color, size, tag or status. ' +
+				'Find clothes in the wardrobe by text, category, section, color, size, tag, status or style field (fit, cut, length and the rest). ' +
+				'A style filter takes one value or a list, and matches any of them. ' +
 				'All filters combine with AND. Results come as groups: one base item (name, brand, model, ' +
-				'category, section) with the variants that match (each variant has its own id, color, size and status). ' +
+				'category, section, the style fields that are set) with the variants that match (each variant has its own id, color, size, fit and status). ' +
 				'Returns compact JSON: no images and no notes. "total_groups" is the count of all matching groups, ' +
 				'"returned" is the count of groups in this result. ' +
 				'To see what items look like, pass variant ids to contact_sheet (many items) or get_item (one item).',
@@ -106,7 +107,7 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'Get item',
 			description:
-				'Get all fields of one item (including notes and fit) and its primary photo as an image that you can look at. ' +
+				'Get all fields of one item (including notes, style fields and fit_notes) and its primary photo as an image that you can look at. ' +
 				'Use it to look closely at one item. To see many items, contact_sheet is cheaper.',
 			inputSchema: getItemShape,
 			annotations: { readOnlyHint: true }
@@ -182,6 +183,9 @@ export function registerTools(server: McpServer, services: Services): void {
 				'Keep the name plain: the color goes in color, the brand in brand, the model in model. ' +
 				'For another color or size of an item that exists, use add_variant instead. ' +
 				'A size is a size_system and a size from its list (see list_sections). A wrong size gets an error that lists the right ones. ' +
+				'Style fields (fit, cut, rise, length, silhouette, neckline, sleeve, heel, heel_shape) take a value from their list, as a key or a label. ' +
+				'list_sections gives the fields and values of each category. inseam, heel_height and platform_height are inches. ' +
+				'Put free notes on the fit and style in fit_notes. ' +
 				'Use list_sections first to reuse a section name that exists. ' +
 				'Returns the new item as JSON. To add a photo, use add_item_photo_from_url.',
 			inputSchema: createItemShape
@@ -199,7 +203,8 @@ export function registerTools(server: McpServer, services: Services): void {
 			title: 'Update item',
 			description:
 				'Change fields of one item. Give only the fields to change. Fields that are absent do not change. ' +
-				'category, section, name, brand and model are shared by all variants of the group: a change to one changes all of them. ' +
+				'category, section, name, brand, model and the style fields but fit are shared by all variants of the group: a change to one changes all of them. ' +
+				'Style fields take a key or a label. Null clears a field. ' +
 				'"tags" replaces the full tag list. Returns the changed item as JSON.',
 			inputSchema: updateItemShape,
 			annotations: { idempotentHint: true }
@@ -233,9 +238,10 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'List sections',
 			description:
-				'List the eight categories with their sections, item counts and size systems (the default first), the size systems with their sizes, ' +
+				'List the eight categories with their sections, item counts, size systems (the default first) and style fields with their values, the size systems with their sizes, ' +
 				'the status values, and the tags in use with their counts. ' +
-				'Use it to learn the words that the filters of search_items and the size fields accept. Archived items do not count.',
+				'A section with its own style_fields (for example Shorts or Skirts) uses those in place of the category ones. ' +
+				'Use it to learn the words that the filters of search_items, the size fields and the style fields accept. Archived items do not count.',
 			inputSchema: listSectionsShape,
 			annotations: { readOnlyHint: true }
 		},
@@ -261,7 +267,7 @@ export function registerTools(server: McpServer, services: Services): void {
 			title: 'Add variant',
 			description:
 				'Add another color or size of an item that exists. The new variant joins the group of base_id and takes its ' +
-				'category, section, name, brand and model. Give only the fields of the variant: color, size, status and the rest. ' +
+				'category, section, name, brand, model and style fields. Give only the fields of the variant: color, size, fit, fit_notes, status and the rest. ' +
 				'Returns the new variant as JSON.',
 			inputSchema: addVariantShape
 		},
@@ -278,7 +284,7 @@ export function registerTools(server: McpServer, services: Services): void {
 			title: 'Join group',
 			description:
 				'Move an item into the group of another item, to nest two items that are the same thing in another color or size. ' +
-				'The moved item takes the category, section, name, brand and model of the target. Its color, size, photos, notes ' +
+				'The moved item takes the category, section, name, brand, model and style fields (but fit) of the target. Its color, size, photos, notes ' +
 				'and tags stay. Returns the moved item as JSON.',
 			inputSchema: joinGroupShape,
 			annotations: { idempotentHint: true }

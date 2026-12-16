@@ -34,6 +34,7 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		size: state.size ?? undefined,
 		tag: state.tag ?? undefined,
 		status: state.status ?? undefined,
+		...state.style,
 		includeArchived: state.archived
 	};
 	// Ask for one item more than the limit, to know when the list is cut.

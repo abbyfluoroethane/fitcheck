@@ -167,7 +167,7 @@ describe('search_items', () => {
 
 describe('get_item', () => {
 	it('returns all fields and the photo as an image block', async () => {
-		const item = await make({ name: 'Black tee', fit: 'boxy', notes: 'soft' }, true);
+		const item = await make({ name: 'Black tee', fitNotes: 'boxy', notes: 'soft' }, true);
 		const result = await call('get_item', { id: item.id });
 		expect(result.isError).toBeFalsy();
 		expect(result.content).toHaveLength(2);
@@ -175,7 +175,9 @@ describe('get_item', () => {
 		expect(firstJson(result)).toMatchObject({
 			id: item.id,
 			name: 'Black tee',
-			fit: 'boxy',
+			fit: null,
+			fit_notes: 'boxy',
+			style: null,
 			notes: 'soft',
 			color_secondary: null,
 			acquired_on: null,
@@ -550,5 +552,151 @@ describe('sizes', () => {
 			'mens_shoe',
 			'other'
 		]);
+	});
+});
+
+describe('styles', () => {
+	it('creates an item with labels and keys, and returns keys, inches and style lines', async () => {
+		const result = await call('create_item', {
+			category: 'bottoms',
+			section: 'Jeans',
+			name: 'Wide jeans',
+			fit: 'Loose',
+			cut: 'Wide Leg',
+			rise: 'high',
+			length: 'full',
+			fit_notes: 'Stretchy'
+		});
+		expect(result.isError).toBeFalsy();
+		const body = firstJson(result);
+		expect(body).toMatchObject({
+			fit: 'loose',
+			cut: 'wide_leg',
+			rise: 'high',
+			length: 'full',
+			inseam: null,
+			heel_height: null,
+			fit_notes: 'Stretchy',
+			style: 'Fit: Loose\nCut: Wide leg\nRise: High\nLength: Full'
+		});
+		expect(body).not.toHaveProperty('heelHeight');
+	});
+
+	it('updates style fields, numbers in inches, and null clears one', async () => {
+		const shoes = firstJson(
+			await call('create_item', { category: 'shoes', section: 'Heels', name: 'Block heels' })
+		);
+		const changed = firstJson(
+			await call('update_item', {
+				id: shoes.id,
+				heel_shape: 'block',
+				heel_height: 2.7,
+				platform_height: 1.3
+			})
+		);
+		expect(changed).toMatchObject({
+			heel: 'mid',
+			heel_shape: 'block',
+			heel_height: 2.7,
+			platform_height: 1.3,
+			style: 'Heel: Mid\nHeel shape: Block\nHeel height: 2.7 in\nPlatform: 1.3 in'
+		});
+		const cleared = firstJson(await call('update_item', { id: shoes.id, heel_shape: null }));
+		expect(cleared.heel_shape).toBeNull();
+	});
+
+	it('gives an error that lists the valid values for the category', async () => {
+		const result = await call('create_item', {
+			category: 'bottoms',
+			section: 'Jeans',
+			name: 'Jeans',
+			cut: 'sideways'
+		});
+		expect(result.isError).toBe(true);
+		expect(texts(result)[0]).toMatch(/cut: choose one of skinny, slim, straight/);
+		const number = await call('create_item', {
+			category: 'shoes',
+			section: 'Heels',
+			name: 'Heels',
+			heel_height: 20
+		});
+		expect(number.isError).toBe(true);
+		expect(texts(number)[0]).toMatch(/heel_height: .*0 to 8/);
+	});
+
+	it('tells Claude to put free text for the fit in fit_notes', async () => {
+		const item = await make({ name: 'Tee' });
+		const result = await call('update_item', { id: item.id, fit: 'Shapeless on her' });
+		expect(result.isError).toBe(true);
+		expect(texts(result)[0]).toMatch(/fit: choose one of tight, regular, loose, oversized/);
+		expect(texts(result)[0]).toContain('fit_notes');
+		const variant = await call('add_variant', { base_id: item.id, fit: 'a bit baggy' });
+		expect(texts(variant)[0]).toContain('fit_notes');
+	});
+
+	it('add_variant takes fit and fit_notes, and keeps the shared style of the base', async () => {
+		const base = firstJson(
+			await call('create_item', {
+				category: 'bottoms',
+				section: 'Jeans',
+				name: 'Jeans',
+				cut: 'straight',
+				fit: 'regular'
+			})
+		);
+		const variant = firstJson(
+			await call('add_variant', { base_id: base.id, fit: 'tight', fit_notes: 'Size down' })
+		);
+		expect(variant).toMatchObject({ cut: 'straight', fit: 'tight', fit_notes: 'Size down' });
+	});
+
+	it('searches by one style value or a list', async () => {
+		const straight = await make({
+			category: 'bottoms',
+			section: 'Jeans',
+			name: 'Straight jeans',
+			cut: 'straight',
+			fit: 'regular'
+		});
+		await make({ category: 'bottoms', section: 'Jeans', name: 'Wide jeans', cut: 'wide_leg' });
+		await make({ category: 'bottoms', section: 'Jeans', name: 'Skinny jeans', cut: 'skinny' });
+		const one = firstJson(await call('search_items', { cut: 'Straight' }));
+		expect(one.total_groups).toBe(1);
+		expect(one.groups).toEqual([
+			expect.objectContaining({
+				name: 'Straight jeans',
+				cut: 'straight',
+				variants: [expect.objectContaining({ id: straight.id, fit: 'regular' })]
+			})
+		]);
+		const two = firstJson(await call('search_items', { cut: ['straight', 'Wide leg'] }));
+		expect(two.total_groups).toBe(2);
+	});
+
+	it('list_sections lists the style fields of each category and of the sections that differ', async () => {
+		const body = firstJson(await call('list_sections'));
+		type Section = { section: string; style_fields?: Record<string, unknown> };
+		const categories = body.categories as {
+			category: string;
+			sections: Section[];
+			style_fields: Record<string, unknown>;
+		}[];
+		const bottoms = categories.find((entry) => entry.category === 'bottoms');
+		expect(Object.keys(bottoms?.style_fields ?? {})).toEqual(['fit', 'cut', 'rise', 'length']);
+		expect(bottoms?.style_fields.fit).toEqual(['tight', 'regular', 'loose', 'oversized']);
+		const shorts = bottoms?.sections.find((entry) => entry.section === 'Shorts');
+		expect(shorts?.style_fields?.length).toEqual(['micro', 'short', 'mid_thigh', 'bermuda']);
+		expect(String(shorts?.style_fields?.inseam)).toMatch(/1 to 12/);
+		expect(bottoms?.sections.find((entry) => entry.section === 'Jeans')).not.toHaveProperty(
+			'style_fields'
+		);
+		const shoes = categories.find((entry) => entry.category === 'shoes');
+		expect(Object.keys(shoes?.style_fields ?? {})).toEqual([
+			'heel',
+			'heel_shape',
+			'heel_height',
+			'platform_height'
+		]);
+		expect(categories.find((entry) => entry.category === 'accessories')?.style_fields).toEqual({});
 	});
 });

@@ -9,6 +9,7 @@ Four builders work at the same time, each in its own git worktree made from the 
 | C       | [C-quick-add.md](C-quick-add.md)                       | Quick add screen                              | sonnet          |
 | D       | [D-setup-settings-login.md](D-setup-settings-login.md) | Setup wizard, settings screen, login pages    | opus            |
 | E       | [E-sizes.md](E-sizes.md)                               | Size systems: lists, picker, filter, MCP      | opus            |
+| F       | [F-styles.md](F-styles.md)                             | Style fields: fit, cut, length, heel and more | opus            |
 
 ## Rules for every builder
 

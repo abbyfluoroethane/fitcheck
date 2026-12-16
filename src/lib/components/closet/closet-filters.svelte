@@ -4,12 +4,14 @@
 	import { colorLabel } from '../../shared/colors';
 	import { SIZE_SYSTEM_LABELS, isSizeSystem, sizeSystemsFor, sizeValues } from '../../shared/sizes';
 	import { STATUSES, STATUS_LABELS, type SectionCount, type TagCount } from '../../shared/types';
-	import type { ClosetState } from '../../closet/filters';
+	import { STYLE_FIELD_LABELS } from '../../shared/styles';
+	import { styleFilterFields, type ClosetState } from '../../closet/filters';
 	import { cn } from '../../utils';
 	import * as Field from '../ui/field';
 	import { NativeSelect, NativeSelectOption } from '../ui/native-select';
 	import { Switch } from '../ui/switch';
 	import { showCloset } from './navigate';
+	import StyleFilter from './style-filter.svelte';
 
 	let {
 		closet,
@@ -64,6 +66,7 @@
 		return showCloset({ ...closet, sizeSystem: isSizeSystem(value) ? value : null, size: null });
 	}
 	const setSize = (event: SelectEvent) => showCloset({ ...closet, size: pick(event) });
+	const styleFields = $derived(styleFilterFields(closet.category, closet.section));
 	const setTag = (event: SelectEvent) => showCloset({ ...closet, tag: pick(event) });
 	function setStatus(event: SelectEvent) {
 		const value = pick(event);
@@ -139,6 +142,13 @@
 			</NativeSelect>
 		</Field.Field>
 	{/if}
+
+	{#each styleFields as field (field)}
+		<Field.Field class={stack ? '' : 'w-36'}>
+			{@render label(STYLE_FIELD_LABELS[field], id(`style-${field}`))}
+			<StyleFilter {closet} {field} id={id(`style-${field}`)} class="w-full" />
+		</Field.Field>
+	{/each}
 
 	<Field.Field class={stack ? '' : 'w-40'}>
 		{@render label('Status', id('status'))}

@@ -7,6 +7,7 @@ import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { parseLegacySize } from '../../shared/sizes';
+import { parseLegacyStyle, STYLE_FIELDS } from '../../shared/styles';
 import type { Category } from '../../shared/types';
 import { getBaseEnv } from '../env';
 import * as schema from './schema';
@@ -38,6 +39,7 @@ export function openDb(file: string, migrationsDir: string = getBaseEnv().migrat
 	}
 	sqlite.pragma('foreign_keys = ON');
 	backfillSizes(sqlite);
+	backfillStyles(sqlite);
 	return db;
 }
 
@@ -67,6 +69,52 @@ export function backfillSizes(sqlite: Database.Database): number {
 		}
 	})();
 	return rows.length;
+}
+
+const STYLE_COLUMNS: Record<(typeof STYLE_FIELDS)[number], string> = {
+	fit: 'fit',
+	cut: 'cut',
+	rise: 'rise',
+	length: 'length',
+	inseam: 'inseam',
+	silhouette: 'silhouette',
+	neckline: 'neckline',
+	sleeve: 'sleeve',
+	heel: 'heel',
+	heelShape: 'heel_shape',
+	heelHeight: 'heel_height',
+	platformHeight: 'platform_height'
+};
+
+/**
+ * Reads the free fit text from before style fields (the 0007 migration moved it to fit_notes)
+ * with parseLegacyStyle, the same rule as the markdown import. It runs one time: only while the
+ * setting styles_backfill_pending exists, which the migration writes and this deletes. A fit note
+ * that a user writes later is never parsed. Gives the number of rows that changed.
+ */
+export function backfillStyles(sqlite: Database.Database): number {
+	const pending = sqlite
+		.prepare("select 1 from setting where key = 'styles_backfill_pending'")
+		.get();
+	if (!pending) return 0;
+	const rows = sqlite
+		.prepare('select id, category, section, fit_notes from item where fit_notes is not null')
+		.all() as { id: string; category: Category; section: string; fit_notes: string }[];
+	let changed = 0;
+	sqlite.transaction(() => {
+		for (const row of rows) {
+			const parsed = parseLegacyStyle(row.category, row.section, row.fit_notes);
+			const entries = Object.entries(parsed.fields) as [keyof typeof STYLE_COLUMNS, unknown][];
+			if (entries.length === 0) continue;
+			const sets = entries.map(([field]) => `${STYLE_COLUMNS[field]} = ?`);
+			sqlite
+				.prepare(`update item set ${sets.join(', ')}, fit_notes = ? where id = ?`)
+				.run(...entries.map(([, value]) => value), parsed.notes, row.id);
+			changed += 1;
+		}
+		sqlite.prepare("delete from setting where key = 'styles_backfill_pending'").run();
+	})();
+	return changed;
 }
 
 let shared: Db | null = null;

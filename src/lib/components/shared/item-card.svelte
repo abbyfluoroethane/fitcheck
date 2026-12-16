@@ -1,9 +1,11 @@
 <script lang="ts">
-	// One item in a grid: the 3:4 photo, the name, the color and size chips and the section. The
+	// One item in a grid: the 3:4 photo, the name, the color and size chips, a short style line
+	// (styleSummary) and the section. The
 	// whole card is a link to the item screen. With `variants`, the card stands for a whole
 	// variant group: the chips show every color and size, and a corner badge counts the variants. The badge shows only what needs a look: rarely worn, donate, archived. A
 	// quantity other than 1 each shows in the corner, like "6 pairs".
 	import { ATTENTION_STATUSES } from '../../shared/status';
+	import { styleSummary } from '../../shared/styles';
 	import type { Item } from '../../shared/types';
 	import { quantityText } from '../../shared/units';
 	import { itemUrl } from '../../shell/nav';
@@ -33,6 +35,7 @@
 	const archived = $derived(item.archivedAt !== null);
 	const grouped = $derived(variants.length > 1);
 	const quantity = $derived(grouped ? null : quantityText(item.quantity, item.unit));
+	const style = $derived(styleSummary(item));
 	const statusShown = $derived(
 		showStatus === 'always' ||
 			(showStatus === 'attention' && ATTENTION_STATUSES.includes(item.status))
@@ -82,6 +85,9 @@
 	<div class="grid gap-0.5 px-0.5">
 		<span class="truncate text-sm leading-tight font-medium">{item.name}</span>
 		<VariantChips {variants} class="mt-0.5" />
+		{#if style}
+			<span class="truncate text-xs text-muted-foreground">{style}</span>
+		{/if}
 		{#if showSection}
 			<span class="truncate text-xs text-muted-foreground">{item.section}</span>
 		{/if}

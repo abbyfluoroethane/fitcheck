@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item, Photo } from '../../shared/types';
+import { NO_STYLE } from '../../shared/styles';
 import { addTag, formatDate, itemFacts, newOption, shownPhoto, tagHints } from './item-view';
 
 const item: Item = {
@@ -15,7 +16,8 @@ const item: Item = {
 	sizeSystem: 'womens',
 	size: 'M',
 	sizeWidth: null,
-	fit: null,
+	...NO_STYLE,
+	fitNotes: null,
 	quantity: 1,
 	unit: 'each',
 	status: 'ok',
@@ -49,6 +51,49 @@ describe('itemFacts', () => {
 		expect(facts[0]).toEqual({ label: 'Category', value: 'Tops' });
 		expect(facts.find((fact) => fact.label === 'Brand')?.value).toBe('');
 		expect(facts.find((fact) => fact.label === 'Acquired on')?.value).toBe('Mar 4, 2024');
+	});
+
+	it('shows no style rows and no fit notes when none is set', () => {
+		const labels = itemFacts(item).map((fact) => fact.label);
+		expect(labels).not.toContain('Fit');
+		expect(labels).not.toContain('Fit notes');
+	});
+
+	it('shows one row for each set style field, then fit notes, after the size', () => {
+		const jeans: Item = {
+			...item,
+			category: 'bottoms',
+			section: 'Jeans',
+			fit: 'loose',
+			cut: 'wide_leg',
+			rise: 'high',
+			fitNotes: 'Long on me'
+		};
+		const facts = itemFacts(jeans);
+		const at = facts.findIndex((fact) => fact.label === 'Size');
+		expect(facts.slice(at + 1, at + 5)).toEqual([
+			{ label: 'Fit', value: 'Loose' },
+			{ label: 'Cut', value: 'Wide leg' },
+			{ label: 'Rise', value: 'High' },
+			{ label: 'Fit notes', value: 'Long on me' }
+		]);
+		expect(facts[at + 5].label).toBe('Quantity');
+	});
+
+	it('shows heel numbers in inches', () => {
+		const heels: Item = {
+			...item,
+			category: 'shoes',
+			section: 'Heels',
+			heel: 'mid',
+			heelShape: 'block',
+			heelHeight: 2.7,
+			platformHeight: 1.3
+		};
+		expect(itemFacts(heels).filter((fact) => fact.value.endsWith(' in'))).toEqual([
+			{ label: 'Heel height', value: '2.7 in' },
+			{ label: 'Platform', value: '1.3 in' }
+		]);
 	});
 });
 

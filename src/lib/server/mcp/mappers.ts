@@ -20,6 +20,17 @@ import {
 	type SizeSystem,
 	type SizeWidth
 } from '../../shared/sizes';
+import {
+	LIST_FIELDS,
+	SHARED_STYLE_FIELDS,
+	STYLE_FIELD_KEYS,
+	STYLE_FIELD_LABELS,
+	STYLE_FIELDS,
+	styleFieldsFor,
+	styleRows,
+	type StyleField,
+	type StyleSpec
+} from '../../shared/styles';
 import type { ValidationIssue } from '../errors';
 
 /** Changes one camelCase name to snake_case. `colorSecondary` becomes `color_secondary`. */
@@ -32,15 +43,45 @@ export function issuePathToSnake(path: string): string {
 	return path.split('.').map(toSnake).join('.');
 }
 
-/** Makes the text of a ValidationError with MCP field names. */
+/** The hint for a fit that is not in the list. Fit was free text before style fields. */
+export const FIT_NOTES_HINT = 'Put free text about the fit in fit_notes';
+
+/**
+ * Makes the text of a ValidationError with MCP field names. A style message drops its own label
+ * ("Cut: choose one of …"), since the field name comes first. A bad fit gets FIT_NOTES_HINT.
+ */
 export function issuesText(issues: readonly ValidationIssue[]): string {
 	return issues
-		.map((issue) => (issue.path ? `${issuePathToSnake(issue.path)}: ` : '') + issue.message)
+		.map((issue) => {
+			const label = STYLE_FIELD_LABELS[issue.path as StyleField];
+			const message =
+				label && issue.message.startsWith(`${label}: `)
+					? issue.message.slice(label.length + 2)
+					: issue.message;
+			const hint = issue.path === 'fit' ? `. ${FIT_NOTES_HINT}` : '';
+			return (issue.path ? `${issuePathToSnake(issue.path)}: ` : '') + message + hint;
+		})
 		.join('. ');
 }
 
+type StyleInput = {
+	fit?: string | null;
+	fit_notes?: string | null;
+	cut?: string | null;
+	rise?: string | null;
+	length?: string | null;
+	inseam?: number | null;
+	silhouette?: string | null;
+	neckline?: string | null;
+	sleeve?: string | null;
+	heel?: string | null;
+	heel_shape?: string | null;
+	heel_height?: number | null;
+	platform_height?: number | null;
+};
+
 /** The item fields of create_item and update_item, as the MCP tools take them. */
-export interface ItemFieldsInput {
+export interface ItemFieldsInput extends StyleInput {
 	category?: ItemCreate['category'];
 	section?: string;
 	name?: string;
@@ -51,7 +92,6 @@ export interface ItemFieldsInput {
 	size_system?: SizeSystem | null;
 	size?: string | null;
 	size_width?: SizeWidth | null;
-	fit?: string | null;
 	quantity?: number;
 	unit?: ItemCreate['unit'];
 	status?: ItemCreate['status'];
@@ -74,6 +114,18 @@ function toItemFields(input: ItemFieldsInput): ItemUpdate {
 		size: input.size,
 		sizeWidth: input.size_width,
 		fit: input.fit,
+		fitNotes: input.fit_notes,
+		cut: input.cut,
+		rise: input.rise,
+		length: input.length,
+		inseam: input.inseam,
+		silhouette: input.silhouette,
+		neckline: input.neckline,
+		sleeve: input.sleeve,
+		heel: input.heel,
+		heelShape: input.heel_shape,
+		heelHeight: input.heel_height,
+		platformHeight: input.platform_height,
 		quantity: input.quantity,
 		unit: input.unit,
 		status: input.status,
@@ -102,15 +154,16 @@ export function toItemUpdate(input: ItemFieldsInput): ItemUpdate {
 	return toItemFields(input);
 }
 
-/** The fields of add_variant. The group fields are dropped: they come from the base item. */
+/**
+ * The fields of add_variant. The group fields and the shared style fields are dropped: they come
+ * from the base item.
+ */
 export function toVariantCreate(input: ItemFieldsInput): VariantCreate {
-	const { category, section, name, brand, model, ...rest } = toItemFields(input);
-	void category;
-	void section;
-	void name;
-	void brand;
-	void model;
-	return rest;
+	const fields: Record<string, unknown> = { ...toItemFields(input) };
+	for (const key of ['category', 'section', 'name', 'brand', 'model', ...SHARED_STYLE_FIELDS]) {
+		delete fields[key];
+	}
+	return fields;
 }
 
 /** The filters that search_items and contact_sheet take. */
@@ -123,6 +176,15 @@ export interface FiltersInput {
 	size?: string;
 	tag?: string;
 	status?: ItemFilters['status'];
+	fit?: string | string[];
+	cut?: string | string[];
+	rise?: string | string[];
+	length?: string | string[];
+	silhouette?: string | string[];
+	neckline?: string | string[];
+	sleeve?: string | string[];
+	heel?: string | string[];
+	heel_shape?: string | string[];
 	include_archived?: boolean;
 }
 
@@ -136,6 +198,9 @@ export function toFilters(input: FiltersInput, limit?: number): ItemFilters {
 		size: input.size,
 		tag: input.tag,
 		status: input.status,
+		...Object.fromEntries(
+			LIST_FIELDS.map((field) => [field, input[STYLE_FIELD_KEYS[field] as keyof FiltersInput]])
+		),
 		includeArchived: input.include_archived ?? false,
 		limit
 	};
@@ -152,12 +217,35 @@ export function toVariantRow(item: Item): Record<string, unknown> {
 		color: item.color,
 		color_secondary: item.colorSecondary,
 		...sizeOutput(item),
+		...(item.fit ? { fit: item.fit } : {}),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
 		tags: item.tags,
 		has_photo: item.primaryPhotoId !== null,
 		...(item.archivedAt ? { archived: true } : {})
+	};
+}
+
+/** The style fields of an item that are set, by snake_case key. Keys as stored, inches. */
+function setStyles(item: Item, fields: readonly StyleField[]): Record<string, unknown> {
+	return Object.fromEntries(
+		fields.flatMap((field) =>
+			item[field] === null ? [] : [[STYLE_FIELD_KEYS[field], item[field]]]
+		)
+	);
+}
+
+/**
+ * All style fields of an item for the MCP output, by snake_case key, then `style`: one
+ * "Label: value" line for each set field, or null when none is set.
+ */
+export function styleOutput(item: Item): Record<string, unknown> {
+	const rows = styleRows(item);
+	return {
+		...Object.fromEntries(STYLE_FIELDS.map((field) => [STYLE_FIELD_KEYS[field], item[field]])),
+		fit_notes: item.fitNotes,
+		style: rows.length > 0 ? rows.map((row) => `${row.label}: ${row.value}`).join('\n') : null
 	};
 }
 
@@ -180,6 +268,7 @@ export function toGroupRow(group: ItemGroup): Record<string, unknown> {
 		name: group.name,
 		brand: group.brand,
 		model: group.model,
+		...setStyles(group.variants[0], SHARED_STYLE_FIELDS),
 		variants: group.variants.map(toVariantRow)
 	};
 }
@@ -205,6 +294,7 @@ export function toSearchRow(item: Item): Record<string, unknown> {
 		brand: item.brand,
 		model: item.model,
 		...sizeOutput(item),
+		...setStyles(item, STYLE_FIELDS),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
@@ -227,7 +317,7 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 		color: item.color,
 		color_secondary: item.colorSecondary,
 		...sizeOutput(item),
-		fit: item.fit,
+		...styleOutput(item),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
@@ -243,18 +333,50 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 	};
 }
 
+/**
+ * The style fields of a category or section for list_sections: the snake_case field name, then
+ * the value keys of a list, or the range of a number.
+ */
+export function styleFieldsOutput(specs: StyleSpec[]): Record<string, unknown> {
+	return Object.fromEntries(
+		specs.map((spec) => [
+			STYLE_FIELD_KEYS[spec.field],
+			spec.kind === 'list'
+				? spec.options.map((option) => option.value)
+				: `inches, ${spec.min} to ${spec.max}, step ${spec.step}`
+		])
+	);
+}
+
+/** True when two field lists are the same, values too. */
+function sameSpecs(a: StyleSpec[], b: StyleSpec[]): boolean {
+	return JSON.stringify(styleFieldsOutput(a)) === JSON.stringify(styleFieldsOutput(b));
+}
+
+/**
+ * Each category with its sections, size systems and style fields. A section whose name changes
+ * the style fields (shorts, leggings, skirts, dresses) has its own style_fields.
+ */
 export function toSectionsOutput(categories: CategorySections[]): Record<string, unknown>[] {
-	return categories.map((category) => ({
-		category: category.category,
-		label: category.label,
-		count: category.count,
-		sections: category.sections.map((section) => ({
-			section: section.section,
-			count: section.count,
-			is_default: section.isDefault
-		})),
-		size_systems: sizeSystemsFor(category.category)
-	}));
+	return categories.map((category) => {
+		const base = styleFieldsFor(category.category);
+		return {
+			category: category.category,
+			label: category.label,
+			count: category.count,
+			sections: category.sections.map((section) => {
+				const own = styleFieldsFor(category.category, section.section);
+				return {
+					section: section.section,
+					count: section.count,
+					is_default: section.isDefault,
+					...(sameSpecs(own, base) ? {} : { style_fields: styleFieldsOutput(own) })
+				};
+			}),
+			size_systems: sizeSystemsFor(category.category),
+			style_fields: styleFieldsOutput(base)
+		};
+	});
 }
 
 /** Every size system with its label and its sizes, for list_sections. */

@@ -229,7 +229,7 @@ describe('quantity, unit and field hints', () => {
 		});
 	});
 
-	it('lists brands and fits in use once each, A to Z, without archived items', async () => {
+	it('lists brands in use once each, A to Z, without archived items', async () => {
 		const { items } = setup();
 		await items.create({
 			category: 'tops',
@@ -237,7 +237,7 @@ describe('quantity, unit and field hints', () => {
 			name: 'A',
 			brand: 'Uniqlo',
 			size: 'M',
-			fit: 'Boxy'
+			fit: 'loose'
 		});
 		await items.create({
 			category: 'tops',
@@ -255,8 +255,7 @@ describe('quantity, unit and field hints', () => {
 		});
 		await items.archive(old.id);
 		expect(await items.listFieldValues()).toEqual({
-			brands: ['Aritzia', 'Uniqlo'],
-			fits: ['Boxy']
+			brands: ['Aritzia', 'Uniqlo']
 		});
 	});
 

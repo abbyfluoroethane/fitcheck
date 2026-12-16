@@ -5,7 +5,8 @@
 // The fake photo service does no image work. Every image it returns is TINY_JPEG.
 
 import { defaultUnit } from '../../shared/units';
-import { compareVariants, distinctValues } from '../items';
+import { compareVariants, distinctValues, splitStyles } from '../items';
+import { findOption, LIST_FIELDS, NO_STYLE, SHARED_STYLE_FIELDS } from '../../shared/styles';
 import { sizeFilterValues } from '../../shared/sizes';
 import { ulid } from 'ulid';
 import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../../shared/sections';
@@ -35,7 +36,7 @@ import {
 	type PhotoService
 } from '../photos';
 import type { Services } from '../services';
-import { parseOrThrow, sizeOrThrow } from '../validate';
+import { parseOrThrow, sizeOrThrow, stylesOrThrow } from '../validate';
 
 /** A valid 8 x 8 px JPEG. */
 export const TINY_JPEG = Buffer.from(
@@ -88,7 +89,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 		);
 	const syncGroup = (stored: StoredItem) => {
 		for (const other of siblingsOf(stored)) {
-			for (const field of GROUP_FIELDS) {
+			for (const field of [...GROUP_FIELDS, ...SHARED_STYLE_FIELDS]) {
 				(other as unknown as Record<string, unknown>)[field] = stored[field];
 			}
 			other.updatedAt = stored.updatedAt;
@@ -129,6 +130,16 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 		)
 			return false;
 		if (filters.tag && !stored.tags.includes(filters.tag)) return false;
+		for (const field of LIST_FIELDS) {
+			const wanted = filters[field];
+			if (!wanted || wanted.length === 0) continue;
+			const keys = wanted.map((raw) => {
+				const option = findOption(field, raw);
+				if (!option) throw new ValidationError([{ path: field, message: `Unknown ${field}` }]);
+				return option.value;
+			});
+			if (!keys.includes(stored[field] ?? '')) return false;
+		}
 		if (filters.text) {
 			const text = filters.text;
 			const fields = [
@@ -139,7 +150,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 				stored.color,
 				stored.colorSecondary,
 				stored.size,
-				stored.fit,
+				stored.fitNotes,
 				stored.notes,
 				...stored.tags
 			];
@@ -185,6 +196,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(itemCreateSchema, input);
 				const sized = sizeOrThrow(parsed.category, parsed.section, parsed);
+				const styled = stylesOrThrow(parsed.category, parsed.section, splitStyles(parsed).styles);
 				const time = now();
 				const id = ulid();
 				const stored: StoredItem = {
@@ -198,7 +210,9 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					color: parsed.color,
 					colorSecondary: parsed.colorSecondary ?? null,
 					...sized,
-					fit: parsed.fit ?? null,
+					...NO_STYLE,
+					fitNotes: null,
+					...styled,
 					quantity: parsed.quantity,
 					unit: parsed.unit ?? defaultUnit(parsed.category, parsed.section),
 					status: parsed.status,
@@ -217,7 +231,8 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(itemUpdateSchema, patch);
 				const stored = mustGet(id);
-				const { tags, sizeSystem, size, sizeWidth, ...fields } = parsed;
+				const { tags, sizeSystem, size, sizeWidth, ...others } = parsed;
+				const { styles, rest: fields } = splitStyles(others);
 				const sized = sizeOrThrow(
 					fields.category ?? stored.category,
 					fields.section ?? stored.section,
@@ -228,10 +243,17 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					if (value !== undefined) (stored as unknown as Record<string, unknown>)[key] = value;
 				}
 				Object.assign(stored, sized);
+				const styled = stylesOrThrow(stored.category, stored.section, styles, stored.heel);
+				Object.assign(stored, styled);
 				stored.section = canonicalSection(stored.category, stored.section);
 				if (tags) stored.tags = cleanTags(tags);
 				stored.updatedAt = now();
-				if (GROUP_FIELDS.some((field) => fields[field] !== undefined)) syncGroup(stored);
+				if (
+					GROUP_FIELDS.some((field) => fields[field] !== undefined) ||
+					SHARED_STYLE_FIELDS.some((field) => styled[field] !== undefined)
+				) {
+					syncGroup(stored);
+				}
 				return toDetail(stored);
 			});
 		},
@@ -306,8 +328,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 		listFieldValues() {
 			const rows = live();
 			return Promise.resolve({
-				brands: distinctValues(rows.map((row) => row.brand)),
-				fits: distinctValues(rows.map((row) => row.fit))
+				brands: distinctValues(rows.map((row) => row.brand))
 			});
 		},
 		searchGroups(filters) {
@@ -348,7 +369,12 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 				const parsed = parseOrThrow(variantCreateSchema, input);
 				const base = mustGet(baseId);
 				const sized = sizeOrThrow(base.category, base.section, parsed);
+				const styled = stylesOrThrow(base.category, base.section, {
+					fit: parsed.fit,
+					fitNotes: parsed.fitNotes
+				});
 				const time = now();
+				const shared = Object.fromEntries(SHARED_STYLE_FIELDS.map((field) => [field, base[field]]));
 				const stored: StoredItem = {
 					id: ulid(),
 					groupId: base.groupId,
@@ -360,7 +386,10 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					color: parsed.color,
 					colorSecondary: parsed.colorSecondary ?? null,
 					...sized,
-					fit: parsed.fit ?? null,
+					...NO_STYLE,
+					fitNotes: null,
+					...shared,
+					...styled,
 					quantity: parsed.quantity,
 					unit: parsed.unit ?? base.unit,
 					status: parsed.status,
@@ -385,7 +414,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					]);
 				}
 				if (stored.groupId !== target.groupId) {
-					for (const field of GROUP_FIELDS) {
+					for (const field of [...GROUP_FIELDS, ...SHARED_STYLE_FIELDS]) {
 						(stored as unknown as Record<string, unknown>)[field] = target[field];
 					}
 					stored.groupId = target.groupId;
