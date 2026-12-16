@@ -311,7 +311,7 @@
 					<input type="hidden" name="photoId" value={shown.id} />
 					<input type="hidden" name="confirmed" value="1" />
 					<AlertDialog.Footer>
-						<AlertDialog.Cancel disabled={removing}>Keep it</AlertDialog.Cancel>
+						<AlertDialog.Cancel type="button" disabled={removing}>Keep it</AlertDialog.Cancel>
 						<AlertDialog.Action type="submit" variant="destructive" disabled={removing}>
 							{#if removing}<Spinner />{/if}
 							Remove photo

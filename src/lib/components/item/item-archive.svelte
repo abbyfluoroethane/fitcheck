@@ -44,7 +44,7 @@
 				</AlertDialog.Description>
 			</AlertDialog.Header>
 			<AlertDialog.Footer>
-				<AlertDialog.Cancel disabled={busy}>Cancel</AlertDialog.Cancel>
+				<AlertDialog.Cancel type="button" disabled={busy}>Cancel</AlertDialog.Cancel>
 				<AlertDialog.Action type="submit" disabled={busy}>
 					{#if busy}<Spinner />{/if}
 					Archive
