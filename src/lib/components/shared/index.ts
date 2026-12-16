@@ -12,3 +12,4 @@ export { default as SectionHeading } from './section-heading.svelte';
 export { default as VariantChips } from './variant-chips.svelte';
 export { default as StatusBadge } from './status-badge.svelte';
 export { default as StatusToggle } from './status-toggle.svelte';
+export { SELECTED, SELECTED_ARIA } from './selected';

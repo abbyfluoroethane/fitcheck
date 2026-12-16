@@ -19,7 +19,7 @@
 </svelte:head>
 
 <!-- The background colors of the light and the dark theme, for the browser bar. -->
-<ModeWatcher themeColors={{ light: '#ffffff', dark: '#0a0a0a' }} />
+<ModeWatcher themeColors={{ light: '#fcfbfe', dark: '#13121c' }} />
 <Toaster position="top-center" />
 
 {@render children()}
