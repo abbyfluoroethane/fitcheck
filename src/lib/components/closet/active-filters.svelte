@@ -1,25 +1,26 @@
 <script lang="ts">
-	// The filters that are set, as badges. A click on a badge removes that filter. "Clear"
-	// removes all filters and the search text.
+	// The filters that are set, as badges, on a phone. A click on a badge removes that filter.
+	// "Clear all" removes all filters and the search text.
 	import XIcon from '@lucide/svelte/icons/x';
 	import { activeFilters, clearFilters, closetUrl, type ClosetState } from '../../closet/filters';
 	import { Badge } from '../ui/badge';
 	import { Button } from '../ui/button';
+	import { cn } from '../../utils';
 
-	let { closet }: { closet: ClosetState } = $props();
+	let { closet, class: className }: { closet: ClosetState; class?: string } = $props();
 
 	const filters = $derived(activeFilters(closet));
 </script>
 
 {#if filters.length > 0}
-	<div class="flex flex-wrap items-center gap-2">
+	<div class={cn('flex flex-wrap items-center gap-2', className)}>
 		{#each filters as filter (filter.key)}
 			<Badge
 				variant="secondary"
 				href={closetUrl(filter.without)}
 				data-sveltekit-reset={false}
 				aria-label="Remove filter {filter.label}"
-				class="h-7 max-w-full gap-1.5 px-2.5"
+				class="h-8 max-w-full gap-1.5 px-3 text-xs"
 			>
 				<span class="truncate">{filter.label}</span>
 				<XIcon data-icon="inline-end" />
@@ -27,11 +28,11 @@
 		{/each}
 		<Button
 			variant="ghost"
-			size="sm"
+			class="h-8 text-xs"
 			href={closetUrl(clearFilters(closet))}
 			data-sveltekit-reset={false}
 		>
-			Clear
+			Clear all
 		</Button>
 	</div>
 {/if}

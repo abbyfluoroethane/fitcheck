@@ -15,7 +15,7 @@
 	data-slot="breadcrumb-ellipsis"
 	role="presentation"
 	aria-hidden="true"
-	class={cn("size-5 [&>svg]:size-4 flex items-center justify-center", className)}
+	class={cn("size-4 [&>svg]:size-3.5 flex items-center justify-center", className)}
 	{...restProps}
 >
 	<MoreHorizontalIcon  />

@@ -1,17 +1,18 @@
 <script lang="ts">
-	// The item screen: the photos, the status quick switch, the details with edit in place,
-	// and archive. Work package B owns this file.
+	// The item screen: the header with Edit and the "⋯" menu (archive), the status quick switch,
+	// the photos, the details with edit in place, and the variants. Work package B owns this file.
 	import { enhance } from '$app/forms';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import { tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { Page, PageHeader } from '#lib/components/shared/index.ts';
+	import { Page } from '#lib/components/shared/index.ts';
 	import {
 		ItemArchive,
 		ItemEditForm,
 		ItemFacts,
+		ItemHeader,
 		ItemPhotos,
 		ItemStatus,
 		ItemVariants
@@ -19,8 +20,8 @@
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Card from '#lib/components/ui/card/index.ts';
-	import { Separator } from '#lib/components/ui/separator/index.ts';
-	import { CATEGORY_LABELS } from '#lib/shared/types.ts';
+	import { FLAT_ON_PHONE } from '#lib/components/item/item-view.ts';
+	import { cn } from '#lib/utils.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -29,6 +30,14 @@
 	const archived = $derived(item.archivedAt !== null);
 	let editing = $state(false);
 	let editButton = $state<HTMLButtonElement | null>(null);
+
+	let detailsCard = $state<HTMLElement | null>(null);
+
+	async function startEditing() {
+		editing = true;
+		await tick();
+		detailsCard?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	}
 
 	async function doneEditing() {
 		editing = false;
@@ -69,58 +78,58 @@
 		</Alert.Root>
 	{/if}
 
-	<div class="grid gap-6 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
-		<div class="lg:sticky lg:top-16">
+	<div
+		class="grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-10 lg:gap-y-8"
+	>
+		<div class="flex min-w-0 flex-col gap-4 lg:col-start-2">
+			<ItemHeader {item}>
+				{#snippet actions()}
+					<Button
+						bind:ref={editButton}
+						variant="outline"
+						class="h-11 px-3 text-sm md:h-9"
+						disabled={editing}
+						onclick={startEditing}
+					>
+						<PencilIcon />
+						Edit
+					</Button>
+					{#if !archived}<ItemArchive name={item.name} />{/if}
+				{/snippet}
+			</ItemHeader>
+			<ItemStatus status={item.status} />
+		</div>
+
+		<div class="min-w-0 self-start lg:sticky lg:top-16 lg:col-start-1 lg:row-span-3 lg:row-start-1">
 			<ItemPhotos {item} canRemoveBackground={data.canRemoveBackground} />
 		</div>
 
-		<div class="flex min-w-0 flex-col gap-6">
-			<div class="flex flex-col gap-3">
-				<PageHeader
-					title={item.name}
-					description="{CATEGORY_LABELS[item.category]} / {item.section}"
-				/>
-				<ItemStatus status={item.status} />
-			</div>
+		<Card.Root
+			bind:ref={detailsCard}
+			class={cn(FLAT_ON_PHONE, 'min-w-0 scroll-mt-16 overflow-visible lg:col-start-2')}
+		>
+			<Card.Header>
+				<Card.Title class="text-lg font-semibold tracking-tight">
+					{editing ? 'Edit details' : 'Details'}
+				</Card.Title>
+			</Card.Header>
+			<Card.Content>
+				{#if editing}
+					<ItemEditForm
+						{item}
+						categorySections={data.categorySections}
+						fieldValues={data.fieldValues}
+						tags={data.tags}
+						onDone={doneEditing}
+					/>
+				{:else}
+					<ItemFacts {item} onEdit={startEditing} />
+				{/if}
+			</Card.Content>
+		</Card.Root>
 
-			<Card.Root>
-				<Card.Header>
-					<Card.Title>{editing ? 'Edit details' : 'Details'}</Card.Title>
-					{#if !editing}
-						<Card.Action>
-							<Button
-								bind:ref={editButton}
-								variant="outline"
-								size="sm"
-								onclick={() => (editing = true)}
-							>
-								<PencilIcon />
-								Edit
-							</Button>
-						</Card.Action>
-					{/if}
-				</Card.Header>
-				<Card.Content>
-					{#if editing}
-						<ItemEditForm
-							{item}
-							categorySections={data.categorySections}
-							fieldValues={data.fieldValues}
-							tags={data.tags}
-							onDone={doneEditing}
-						/>
-					{:else}
-						<ItemFacts {item} />
-					{/if}
-				</Card.Content>
-			</Card.Root>
-
+		<div class="min-w-0 lg:col-start-2">
 			<ItemVariants {item} joinTargets={data.joinTargets} />
-
-			{#if !archived}
-				<Separator />
-				<ItemArchive name={item.name} />
-			{/if}
 		</div>
 	</div>
 </Page>

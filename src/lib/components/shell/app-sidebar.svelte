@@ -15,14 +15,12 @@
 
 	let {
 		categories,
-		total,
 		user,
 		ref = $bindable(null),
 		collapsible = 'icon',
 		...restProps
 	}: ComponentProps<typeof Sidebar.Root> & {
 		categories: NavCategory[];
-		total: number;
 		user: { name: string; email: string | null } | null;
 	} = $props();
 
@@ -42,14 +40,13 @@
 	<Sidebar.Header>
 		<Sidebar.Menu>
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton size="lg">
+				<Sidebar.MenuButton size="lg" tooltipContent="Overview">
 					{#snippet child({ props })}
 						<a href="/" {...props}>
 							<Brand />
-							<div class="grid flex-1 text-start text-sm leading-tight">
-								<span class="truncate font-medium">fitcheck</span>
-								<span class="truncate text-xs">{total} {total === 1 ? 'item' : 'items'}</span>
-							</div>
+							<span class="truncate font-heading text-xl leading-none font-semibold tracking-tight">
+								fitcheck
+							</span>
 						</a>
 					{/snippet}
 				</Sidebar.MenuButton>

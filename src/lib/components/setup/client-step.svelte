@@ -11,6 +11,7 @@
 	import SecretField from './secret-field.svelte';
 	import StepFooter from './step-footer.svelte';
 	import StepHeader from './step-header.svelte';
+	import { FIELD, GROUP_LABEL } from './look';
 
 	interface Props {
 		callbackUrl: string;
@@ -25,7 +26,7 @@
 	let pending = $state(false);
 </script>
 
-<Card.Root>
+<Card.Root class="text-sm md:[--card-spacing:--spacing(6)]">
 	<StepHeader step="client" />
 	<form
 		method="POST"
@@ -41,7 +42,7 @@
 	>
 		<Card.Content class="flex flex-col gap-6">
 			<Field.Set>
-				<Field.Legend>In Pocket ID</Field.Legend>
+				<Field.Legend variant="label" class={GROUP_LABEL}>In Pocket ID</Field.Legend>
 				<Field.Description>
 					Open the admin pages and make a new OIDC client with these values.
 				</Field.Description>
@@ -56,7 +57,7 @@
 			</Field.Set>
 			<Field.Separator />
 			<Field.Set>
-				<Field.Legend>In fitcheck</Field.Legend>
+				<Field.Legend variant="label" class={GROUP_LABEL}>In fitcheck</Field.Legend>
 				<Field.Description>
 					Pocket ID shows the client ID and the client secret when you save the client. Paste them
 					here.
@@ -66,13 +67,14 @@
 						<EnvValue label="Client ID" name="OIDC_CLIENT_ID" value={clientId.value} />
 					{:else}
 						<Field.Field data-invalid={issues.clientId ? true : undefined}>
-							<Field.Label for={id}>Client ID</Field.Label>
+							<Field.Label for={id} class="text-sm">Client ID</Field.Label>
 							<Input
 								{id}
 								name="clientId"
 								autocomplete="off"
 								autocapitalize="off"
 								spellcheck="false"
+								class={FIELD}
 								value={result?.values?.clientId ?? clientId.value ?? ''}
 								aria-invalid={issues.clientId ? true : undefined}
 							/>

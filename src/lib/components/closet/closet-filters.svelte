@@ -1,15 +1,32 @@
 <script lang="ts">
-	// The filter controls of the closet. On a wide screen they sit in one row. In the drawer on a
-	// phone they stack, each with a label.
+	// The filter controls of the closet. On a wide screen (`row`) the main filters sit in one row:
+	// section, color, size and status, then "More filters" with the style filters, the tag and
+	// "No photo", then "Clear all". In the drawer on a phone (`stack`) they stack, each with a
+	// label, and the status is a segmented row. A control that is set stands out; one that is not
+	// stays quiet.
+	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import { colorLabel } from '../../shared/colors';
 	import { SIZE_SYSTEM_LABELS, isSizeSystem, sizeSystemsFor, sizeValues } from '../../shared/sizes';
+	import { STATUS_SHORT_LABELS } from '../../shared/status';
 	import { STATUSES, STATUS_LABELS, type SectionCount, type TagCount } from '../../shared/types';
 	import { STYLE_FIELD_LABELS } from '../../shared/styles';
-	import { styleFilterFields, type ClosetState } from '../../closet/filters';
+	import {
+		clearFilters,
+		closetUrl,
+		hasFilters,
+		moreFilterCount,
+		styleFilterFields,
+		type ClosetState
+	} from '../../closet/filters';
 	import { cn } from '../../utils';
+	import { SELECTED } from '../shared/selected';
+	import { Badge } from '../ui/badge';
+	import { Button } from '../ui/button';
 	import * as Field from '../ui/field';
 	import { NativeSelect, NativeSelectOption } from '../ui/native-select';
+	import * as Popover from '../ui/popover';
 	import { Switch } from '../ui/switch';
+	import * as ToggleGroup from '../ui/toggle-group';
 	import { showCloset } from './navigate';
 	import StyleFilter from './style-filter.svelte';
 
@@ -68,54 +85,70 @@
 	const setSize = (event: SelectEvent) => showCloset({ ...closet, size: pick(event) });
 	const styleFields = $derived(styleFilterFields(closet.category, closet.section));
 	const setTag = (event: SelectEvent) => showCloset({ ...closet, tag: pick(event) });
-	function setStatus(event: SelectEvent) {
-		const value = pick(event);
-		return showCloset({ ...closet, status: STATUSES.find((s) => s === value) ?? null });
-	}
+	const setStatus = (value: string | null) =>
+		showCloset({ ...closet, status: STATUSES.find((s) => s === value) ?? null });
 	const setNoPhoto = (checked: boolean) => showCloset({ ...closet, noPhoto: checked });
-	const setArchived = (checked: boolean) => showCloset({ ...closet, archived: checked });
+
+	const moreCount = $derived(moreFilterCount(closet));
+
+	/** The classes of a select: tall on a phone, quiet when unset, marked when set. */
+	const selectClass = (set: boolean) =>
+		cn(
+			'w-full [&>select]:text-sm',
+			stack ? '[&>select]:h-11 [&>select]:text-base' : '[&>select]:h-9 [&>select]:pl-3',
+			set
+				? '[&>select]:border-ring [&>select]:font-medium [&>select]:text-foreground'
+				: '[&>select]:text-muted-foreground'
+		);
 </script>
 
-{#snippet label(text: string, forId: string)}
-	<Field.Label for={forId} class={stack ? '' : 'sr-only'}>{text}</Field.Label>
+{#snippet label(text: string, forId: string, visible = stack)}
+	<Field.Label for={forId} class={visible ? '' : 'sr-only'}>{text}</Field.Label>
 {/snippet}
 
-<div class={cn(stack ? 'grid gap-4' : 'flex flex-wrap items-center gap-2', className)}>
-	{#if showSection}
-		<Field.Field class={stack ? '' : 'w-40'}>
-			{@render label('Section', id('section'))}
-			<NativeSelect
-				id={id('section')}
-				class="w-full"
-				value={closet.section ?? ''}
-				onchange={setSection}
-			>
-				<NativeSelectOption value="">All sections</NativeSelectOption>
-				{#each sectionNames as name (name)}
-					{@const count = sectionCount(name)}
-					<NativeSelectOption value={name}>
-						{name}{count === undefined ? '' : ` (${count})`}
-					</NativeSelectOption>
-				{/each}
-			</NativeSelect>
-		</Field.Field>
-	{/if}
+{#snippet sectionField()}
+	<Field.Field class={stack ? '' : 'w-36'}>
+		{@render label('Section', id('section'))}
+		<NativeSelect
+			id={id('section')}
+			class={selectClass(closet.section !== null)}
+			value={closet.section ?? ''}
+			onchange={setSection}
+		>
+			<NativeSelectOption value="">All sections</NativeSelectOption>
+			{#each sectionNames as name (name)}
+				{@const count = sectionCount(name)}
+				<NativeSelectOption value={name}>
+					{name}{count === undefined ? '' : ` (${count})`}
+				</NativeSelectOption>
+			{/each}
+		</NativeSelect>
+	</Field.Field>
+{/snippet}
 
-	<Field.Field class={stack ? '' : 'w-40'}>
+{#snippet colorField()}
+	<Field.Field class={stack ? '' : 'w-28'}>
 		{@render label('Color', id('color'))}
-		<NativeSelect id={id('color')} class="w-full" value={closet.color ?? ''} onchange={setColor}>
+		<NativeSelect
+			id={id('color')}
+			class={selectClass(closet.color !== null)}
+			value={closet.color ?? ''}
+			onchange={setColor}
+		>
 			<NativeSelectOption value="">All colors</NativeSelectOption>
 			{#each colorNames as name (name)}
 				<NativeSelectOption value={name}>{colorLabel(name)}</NativeSelectOption>
 			{/each}
 		</NativeSelect>
 	</Field.Field>
+{/snippet}
 
-	<Field.Field class={stack ? '' : 'w-44'}>
+{#snippet sizeFields()}
+	<Field.Field class={stack ? '' : 'w-32'}>
 		{@render label('Size', id('size-system'))}
 		<NativeSelect
 			id={id('size-system')}
-			class="w-full"
+			class={selectClass(closet.sizeSystem !== null)}
 			value={closet.sizeSystem ?? ''}
 			onchange={setSizeSystem}
 		>
@@ -130,11 +163,15 @@
 			{/if}
 		</NativeSelect>
 	</Field.Field>
-
 	{#if sizeList.length > 0}
-		<Field.Field class={stack ? '' : 'w-28'}>
+		<Field.Field class={stack ? '' : 'w-24'}>
 			{@render label('Size value', id('size'))}
-			<NativeSelect id={id('size')} class="w-full" value={closet.size ?? ''} onchange={setSize}>
+			<NativeSelect
+				id={id('size')}
+				class={selectClass(closet.size !== null)}
+				value={closet.size ?? ''}
+				onchange={setSize}
+			>
 				<NativeSelectOption value="">Any size</NativeSelectOption>
 				{#each sizeList as value (value)}
 					<NativeSelectOption {value}>{value}</NativeSelectOption>
@@ -142,29 +179,65 @@
 			</NativeSelect>
 		</Field.Field>
 	{/if}
+{/snippet}
 
+{#snippet statusField()}
+	{#if stack}
+		<Field.Field>
+			<Field.Label id={id('status')}>Status</Field.Label>
+			<ToggleGroup.Root
+				type="single"
+				variant="outline"
+				aria-labelledby={id('status')}
+				bind:value={() => closet.status ?? '', (value: string) => setStatus(value || null)}
+				class="w-full"
+			>
+				<ToggleGroup.Item value="" class={cn('h-11 flex-1 text-sm', SELECTED)}>
+					Any
+				</ToggleGroup.Item>
+				{#each STATUSES as status (status)}
+					<ToggleGroup.Item
+						value={status}
+						aria-label={STATUS_LABELS[status]}
+						class={cn('h-11 flex-1 text-sm', SELECTED)}
+					>
+						{STATUS_SHORT_LABELS[status]}
+					</ToggleGroup.Item>
+				{/each}
+			</ToggleGroup.Root>
+		</Field.Field>
+	{:else}
+		<Field.Field class="w-28">
+			{@render label('Status', id('status'))}
+			<NativeSelect
+				id={id('status')}
+				class={selectClass(closet.status !== null)}
+				value={closet.status ?? ''}
+				onchange={(event: SelectEvent) => setStatus(pick(event))}
+			>
+				<NativeSelectOption value="">All statuses</NativeSelectOption>
+				{#each STATUSES as status (status)}
+					<NativeSelectOption value={status}>{STATUS_LABELS[status]}</NativeSelectOption>
+				{/each}
+			</NativeSelect>
+		</Field.Field>
+	{/if}
+{/snippet}
+
+<!-- The style filters, the tag and "No photo": in the drawer, and in the "More filters" box. -->
+{#snippet moreFields()}
 	{#each styleFields as field (field)}
-		<Field.Field class={stack ? '' : 'w-36'}>
-			{@render label(STYLE_FIELD_LABELS[field], id(`style-${field}`))}
-			<StyleFilter {closet} {field} id={id(`style-${field}`)} class="w-full" />
+		<Field.Field>
+			<Field.Label id={id(`style-${field}`)}>{STYLE_FIELD_LABELS[field]}</Field.Label>
+			<StyleFilter {closet} {field} id={id(`style-${field}`)} />
 		</Field.Field>
 	{/each}
 
-	<Field.Field class={stack ? '' : 'w-40'}>
-		{@render label('Status', id('status'))}
-		<NativeSelect id={id('status')} class="w-full" value={closet.status ?? ''} onchange={setStatus}>
-			<NativeSelectOption value="">All statuses</NativeSelectOption>
-			{#each STATUSES as status (status)}
-				<NativeSelectOption value={status}>{STATUS_LABELS[status]}</NativeSelectOption>
-			{/each}
-		</NativeSelect>
-	</Field.Field>
-
-	<Field.Field class={stack ? '' : 'w-40'}>
-		{@render label('Tag', id('tag'))}
+	<Field.Field>
+		{@render label('Tag', id('tag'), true)}
 		<NativeSelect
 			id={id('tag')}
-			class="w-full"
+			class={selectClass(closet.tag !== null)}
 			value={closet.tag ?? ''}
 			disabled={tagNames.length === 0}
 			onchange={setTag}
@@ -179,13 +252,58 @@
 		</NativeSelect>
 	</Field.Field>
 
-	<Field.Field orientation="horizontal" class={stack ? '' : 'w-auto px-1'}>
+	<Field.Field orientation="horizontal" class={stack ? 'min-h-11' : ''}>
 		<Switch id={id('no-photo')} checked={closet.noPhoto} onCheckedChange={setNoPhoto} />
-		<Field.Label for={id('no-photo')} class="font-normal">No photo</Field.Label>
+		<Field.Label for={id('no-photo')} class="font-normal">Only items with no photo</Field.Label>
 	</Field.Field>
+{/snippet}
 
-	<Field.Field orientation="horizontal" class={stack ? '' : 'w-auto px-1'}>
-		<Switch id={id('archived')} checked={closet.archived} onCheckedChange={setArchived} />
-		<Field.Label for={id('archived')} class="font-normal">Show archived</Field.Label>
-	</Field.Field>
-</div>
+{#if stack}
+	<div class={cn('grid gap-5', className)}>
+		{#if showSection}{@render sectionField()}{/if}
+		{@render colorField()}
+		{@render sizeFields()}
+		{@render statusField()}
+		{@render moreFields()}
+	</div>
+{:else}
+	<div class={cn('flex flex-wrap items-center gap-2', className)}>
+		{#if showSection}{@render sectionField()}{/if}
+		{@render colorField()}
+		{@render sizeFields()}
+		{@render statusField()}
+		<Popover.Root>
+			<Popover.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant="outline"
+						class={cn(
+							'h-9 text-sm',
+							moreCount > 0 ? 'border-ring font-medium' : 'font-normal text-muted-foreground'
+						)}
+					>
+						<SlidersHorizontalIcon data-icon="inline-start" />
+						More filters
+						{#if moreCount > 0}
+							<Badge variant="secondary" class="h-5 min-w-5 px-1.5 tabular-nums">{moreCount}</Badge>
+						{/if}
+					</Button>
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content align="end" class="max-h-[min(32rem,70vh)] w-80 gap-5 overflow-y-auto p-4">
+				{@render moreFields()}
+			</Popover.Content>
+		</Popover.Root>
+		{#if hasFilters(closet)}
+			<Button
+				variant="ghost"
+				class="h-9 text-sm"
+				href={closetUrl(clearFilters(closet))}
+				data-sveltekit-reset={false}
+			>
+				Clear all
+			</Button>
+		{/if}
+	</div>
+{/if}

@@ -2,16 +2,37 @@
 // Client and server. No Svelte here, so the tests run in Node.
 
 import { formatSize } from '../../shared/sizes';
-import { styleRows } from '../../shared/styles';
+import { styleRows, styleSummary } from '../../shared/styles';
 import { colorLabel } from '../../shared/colors';
 import { quantityText } from '../../shared/units';
 import { parseTags } from '../../item-form/form';
-import { CATEGORY_LABELS, type Item, type Photo, type TagCount } from '../../shared/types';
+import { type Item, type Photo, type TagCount } from '../../shared/types';
 
-/** One row of the read view. An empty value shows as "Not set". */
+/** Below sm:, a card of the item screen is flat: no ring, no fill, no padding. */
+export const FLAT_ON_PHONE =
+	'max-sm:gap-3 max-sm:bg-transparent max-sm:py-0 max-sm:ring-0 max-sm:[--card-spacing:0px]';
+
+/** One row of the read view. Only set fields get a row. */
 export interface Fact {
+	/** A stable key: 'color', 'size', 'fit', 'tags', 'notes', … */
+	key: string;
 	label: string;
 	value: string;
+	/** For a color row: the stored color, so the view can show its swatch. */
+	color?: string;
+}
+
+/** A labelled group of facts, like "Size and fit". */
+export interface FactGroup {
+	label: string;
+	facts: Fact[];
+}
+
+/** The read view: the groups with rows, and the fields that have no value yet. */
+export interface ItemFactView {
+	groups: FactGroup[];
+	/** Lower-case labels of the fields that are not set, like ["brand", "model"]. */
+	notSet: string[];
 }
 
 /** Turns YYYY-MM-DD into a short date, like "Mar 4, 2024". Gives the input back when it is not a date. */
@@ -27,23 +48,58 @@ export function formatDate(value: string): string {
 }
 
 /**
- * The facts of the read view, in display order. Tags and notes have their own place. Style
- * fields and fit notes show only when set, so a shirt does not list "Inseam: Not set".
+ * The facts of the read view, in labelled groups. Category and section are in the title, so they
+ * are not here. A field with no value gets no row: it goes in `notSet`. Style fields show only
+ * when set and never count as not set, so a shirt does not ask for an inseam.
  */
-export function itemFacts(item: Item): Fact[] {
-	return [
-		{ label: 'Category', value: CATEGORY_LABELS[item.category] },
-		{ label: 'Section', value: item.section },
-		{ label: 'Brand', value: item.brand ?? '' },
-		{ label: 'Model', value: item.model ?? '' },
-		{ label: 'Color', value: colorLabel(item.color) },
-		{ label: 'Second color', value: colorLabel(item.colorSecondary ?? '') },
-		{ label: 'Size', value: formatSize(item, 'long') ?? '' },
-		...styleRows(item).map((row) => ({ label: row.label, value: row.value })),
-		...(item.fitNotes ? [{ label: 'Fit notes', value: item.fitNotes }] : []),
-		{ label: 'Quantity', value: quantityText(item.quantity, item.unit) ?? '1' },
-		{ label: 'Acquired on', value: item.acquiredOn ? formatDate(item.acquiredOn) : '' }
+export function itemFacts(item: Item): ItemFactView {
+	const notSet: string[] = [];
+	const row = (key: string, label: string, value: string | null | undefined, extra = {}) => {
+		if (value) return [{ key, label, value, ...extra }];
+		notSet.push(label.toLowerCase());
+		return [];
+	};
+	const sizeFit: Fact[] = [
+		...row('size', 'Size', formatSize(item, 'long')),
+		...styleRows(item).map((style) => ({
+			key: style.field,
+			label: style.label,
+			value: style.value
+		})),
+		...(item.fitNotes ? [{ key: 'fitNotes', label: 'Fit notes', value: item.fitNotes }] : [])
 	];
+	const quantity = quantityText(item.quantity, item.unit);
+	const about: Fact[] = [
+		...row('color', 'Color', item.color ? colorLabel(item.color) : '', { color: item.color }),
+		...(item.colorSecondary
+			? [
+					{
+						key: 'colorSecondary',
+						label: 'Second color',
+						value: colorLabel(item.colorSecondary),
+						color: item.colorSecondary
+					}
+				]
+			: []),
+		...row('brand', 'Brand', item.brand),
+		...row('model', 'Model', item.model),
+		...(quantity ? [{ key: 'quantity', label: 'Quantity', value: quantity }] : []),
+		...row('acquiredOn', 'Acquired on', item.acquiredOn ? formatDate(item.acquiredOn) : ''),
+		...row('tags', 'Tags', item.tags.join(', ')),
+		...row('notes', 'Notes', item.notes.trim())
+	];
+	const groups = [
+		{ label: 'Size and fit', facts: sizeFit },
+		{ label: 'About', facts: about }
+	].filter((group) => group.facts.length > 0);
+	return { groups, notSet };
+}
+
+/** The short line under the title: size and style summary, like "Women's XL · Oversized". */
+export function itemSummary(item: Item): string[] {
+	return [formatSize(item, 'long'), styleSummary(item)].filter(
+		(part): part is string => part !== null && part !== ''
+	);
 }
 
 /** The photo to show large: the chosen one when it still exists, else the first (primary) photo. */

@@ -1,18 +1,14 @@
 <script lang="ts">
-	// The overview screen: category counts, items that need attention and items added last.
+	// The overview screen: the items added last, the categories as photo tiles and the items that
+	// need attention.
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import ShirtIcon from '@lucide/svelte/icons/shirt';
-	import { itemCount } from '#lib/closet/filters.ts';
+	import { CLOSET_PATH, itemCount } from '#lib/closet/filters.ts';
 	import AttentionGroup from '#lib/components/overview/attention-group.svelte';
 	import CategoryLinks from '#lib/components/overview/category-links.svelte';
-	import {
-		ItemCard,
-		ItemGrid,
-		Page,
-		PageHeader,
-		SectionHeading
-	} from '#lib/components/shared/index.ts';
+	import RecentStrip from '#lib/components/overview/recent-strip.svelte';
+	import { Page, PageHeader, SectionHeading } from '#lib/components/shared/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
 	import * as Empty from '#lib/components/ui/empty/index.ts';
 	import { addUrl } from '#lib/shell/nav.ts';
@@ -24,7 +20,7 @@
 <Page>
 	{#if data.total === 0}
 		<PageHeader title="Overview" />
-		<Empty.Root class="border">
+		<Empty.Root class="flex-none py-12">
 			<Empty.Header>
 				<Empty.Media variant="icon"><ShirtIcon /></Empty.Media>
 				<Empty.Title>Your closet is empty</Empty.Title>
@@ -33,7 +29,7 @@
 				</Empty.Description>
 			</Empty.Header>
 			<Empty.Content>
-				<Button href={addUrl()}>
+				<Button size="lg" class="h-11 text-sm md:h-9" href={addUrl()}>
 					<PlusIcon data-icon="inline-start" />
 					Add item
 				</Button>
@@ -42,12 +38,21 @@
 	{:else}
 		<PageHeader title="Overview" description="{itemCount(data.total)} in your closet" />
 
-		<section class="grid gap-3">
+		<section class="grid grid-cols-[minmax(0,1fr)] gap-3">
+			<SectionHeading title="Recently added">
+				{#snippet action()}
+					<Button variant="link" class="h-auto p-0 text-sm" href={CLOSET_PATH}>All items</Button>
+				{/snippet}
+			</SectionHeading>
+			<RecentStrip items={data.recent} />
+		</section>
+
+		<section class="grid grid-cols-[minmax(0,1fr)] gap-4">
 			<SectionHeading title="Categories" />
 			<CategoryLinks categories={data.categories} />
 		</section>
 
-		<section class="grid gap-4">
+		<section class="grid grid-cols-[minmax(0,1fr)] gap-4">
 			<SectionHeading title="Needs attention" />
 			{#if data.attention.length === 0}
 				<p class="flex items-center gap-2 text-sm text-muted-foreground">
@@ -55,19 +60,12 @@
 					Nothing needs attention. Every item has a photo and none is set to donate or rarely worn.
 				</p>
 			{:else}
-				{#each data.attention as group (group.key)}
-					<AttentionGroup {group} />
-				{/each}
+				<div class="grid gap-2 lg:max-w-2xl">
+					{#each data.attention as group (group.key)}
+						<AttentionGroup {group} />
+					{/each}
+				</div>
 			{/if}
-		</section>
-
-		<section class="grid gap-3">
-			<SectionHeading title="Recently added" />
-			<ItemGrid>
-				{#each data.recent as item (item.id)}
-					<ItemCard {item} />
-				{/each}
-			</ItemGrid>
 		</section>
 	{/if}
 </Page>

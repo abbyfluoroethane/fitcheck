@@ -1,5 +1,5 @@
 <script lang="ts">
-	// One photo in a 3:4 frame. Shows the placeholder when `photoId` is null.
+	// One photo in a 3:4 frame. Shows the placeholder, in a dashed frame, when `photoId` is null.
 	import { photoUrl, type Category, type PhotoVariant } from '../../shared/types';
 	import { cn } from '../../utils';
 	import { AspectRatio } from '../ui/aspect-ratio';
@@ -29,7 +29,11 @@
 <AspectRatio
 	ratio={3 / 4}
 	data-slot="item-photo"
-	class={cn('overflow-hidden rounded-lg border bg-muted', className)}
+	class={cn(
+		'overflow-hidden rounded-lg border bg-muted',
+		!photoId && 'border-dashed border-muted-foreground/35',
+		className
+	)}
 >
 	{#if photoId}
 		<img

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The dense grid of item cards: three columns on a phone, more when there is room.
+	// The grid of item cards: two columns on a phone, then as many 10 rem columns as fit.
 	import type { Snippet } from 'svelte';
 	import { cn } from '../../utils';
 
@@ -9,7 +9,7 @@
 <div
 	data-slot="item-grid"
 	class={cn(
-		'grid grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))] gap-x-3 gap-y-4 sm:grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] sm:gap-x-4 sm:gap-y-5',
+		'grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] sm:gap-x-4 sm:gap-y-6',
 		className
 	)}
 >

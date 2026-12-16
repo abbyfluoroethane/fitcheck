@@ -2,6 +2,7 @@
 
 import {
 	STYLE_FIELDS,
+	type ListField,
 	heelClass,
 	normalizeStyle,
 	styleFieldsFor,
@@ -12,8 +13,26 @@ import {
 } from '../shared/styles';
 import type { Category } from '../shared/types';
 
-/** A list this long or shorter shows as chips. A longer one is a dropdown. */
-export const MAX_STYLE_CHIPS = 8;
+/**
+ * How a list field asks for its value. It is set per field, not per list length, so a field
+ * looks the same in every category (docs/ui.md, Rules > Look):
+ * - segmented: 2 to 4 short options, an equal-width row
+ * - chips: 5 to 8 options, wrapping chips
+ * - select: a long list, a NativeSelect
+ */
+export type ListControl = 'segmented' | 'chips' | 'select';
+
+export const LIST_CONTROLS: Record<ListField, ListControl> = {
+	fit: 'segmented',
+	rise: 'segmented',
+	heel: 'segmented',
+	length: 'chips',
+	sleeve: 'chips',
+	heelShape: 'chips',
+	cut: 'select',
+	silhouette: 'select',
+	neckline: 'select'
+};
 
 /** What the picker holds: the text of each field. '' is not set. A number is the typed text. */
 export type StyleState = Record<StyleField, string>;
@@ -36,9 +55,9 @@ export function styleStateFrom(values: StyleStart): StyleState {
 	return state;
 }
 
-/** The control of a list field: chips for a short list, a dropdown for a long one. */
-export function listControl(spec: StyleSpec): 'chips' | 'select' {
-	return spec.kind === 'list' && spec.options.length > MAX_STYLE_CHIPS ? 'select' : 'chips';
+/** The control of a list field (LIST_CONTROLS). A number field has none: it is 'select' here. */
+export function listControl(spec: StyleSpec): ListControl {
+	return spec.kind === 'list' ? LIST_CONTROLS[spec.field] : 'select';
 }
 
 /**

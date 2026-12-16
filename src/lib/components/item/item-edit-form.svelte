@@ -1,10 +1,20 @@
 <script lang="ts">
-	// The form that edits the details of an item. It posts to the save action. On a refused
-	// save it stays open, keeps what the user typed and shows each issue next to its field.
+	// The form that edits the details of an item, in four sections: Basics, Color, Size and fit,
+	// More. On a phone each section after Basics folds, and a closed section shows its values.
+	// Cancel and Save stay in view in a sticky bar. It posts to the save action. On a refused save
+	// it stays open, keeps what the user typed, shows each issue next to its field, and moves to
+	// the first one. An issue goes when the user changes its field. Cancel asks first when
+	// something changed.
 	import { enhance } from '$app/forms';
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
+	import { IsMobile } from '../../hooks/is-mobile.svelte';
 	import { isCategory, sectionsForCategory } from '../../item-form/form';
+	import { FIELD, INVALID_LABEL, TOUCH_CONTROLS } from '../../item-form/look';
+	import { pickerPost, type PickerState } from '../../item-form/size-picker';
+	import { pickerSpecs, styleStateFrom, type StyleState } from '../../item-form/style-picker';
+	import { colorSummary, fitSummary, moreSummary } from '../../item-form/summary';
+	import { STYLE_FIELDS } from '../../shared/styles';
 	import {
 		CATEGORIES,
 		CATEGORY_LABELS,
@@ -14,17 +24,20 @@
 		type ItemDetail,
 		type TagCount
 	} from '../../shared/types';
+	import * as AlertDialog from '../ui/alert-dialog';
 	import { Button } from '../ui/button';
 	import * as Field from '../ui/field';
 	import { Input } from '../ui/input';
 	import * as NativeSelect from '../ui/native-select';
 	import { Spinner } from '../ui/spinner';
 	import { isDenim } from '../../shared/colors';
-	import type { Unit } from '../../shared/units';
+	import { UNIT_LABELS, type Unit } from '../../shared/units';
+	import { cn } from '../../utils';
 	import ColorSwatches from '../shared/color-swatches.svelte';
 	import QuantityField from '../shared/quantity-field.svelte';
 	import Combobox from './combobox.svelte';
 	import ItemDetailFields from './item-detail-fields.svelte';
+	import ItemFormSection from './item-form-section.svelte';
 
 	let {
 		item,
@@ -57,24 +70,128 @@
 	let fitNotes = $state(start.fitNotes ?? '');
 	let acquiredOn = $state(start.acquiredOn ?? '');
 	let notes = $state(start.notes);
+	let sizeState = $state<PickerState | undefined>(undefined);
+	let styleState = $state<StyleState>(styleStateFrom(start));
 	let issues = $state<Record<string, string>>({});
 	let saving = $state(false);
 	let nameRef = $state<HTMLInputElement | null>(null);
+	let formRef = $state<HTMLFormElement | null>(null);
+
+	const isMobile = new IsMobile();
+	const SECTIONS = ['color', 'fit', 'more'] as const;
+	type Section = (typeof SECTIONS)[number];
+	let open = $state<Record<Section, boolean>>({ color: false, fit: true, more: false });
+	let showSecond = $state(Boolean(start.colorSecondary));
 
 	const fieldErrors = (message?: string) => (message ? [{ message }] : undefined);
-	let formRef = $state<HTMLFormElement | null>(null);
+	const invalid = (...keys: string[]) => (keys.some((key) => issues[key]) ? true : undefined);
 
 	const sections = $derived(sectionsForCategory(category, categorySections));
 	const denim = $derived(isDenim(section, name));
 
-	onMount(() => nameRef?.focus());
+	const SECTION_FIELDS: Record<Section, readonly string[]> = {
+		color: ['color', 'colorSecondary'],
+		fit: ['sizeSystem', 'size', 'sizeWidth', ...STYLE_FIELDS, 'fitNotes'],
+		more: ['brand', 'model', 'quantity', 'unit', 'acquiredOn', 'tags', 'notes']
+	};
+	const sectionInvalid = (part: Section) => SECTION_FIELDS[part].some((key) => issues[key]);
+
+	const summaries = $derived({
+		color: colorSummary(color, colorSecondary),
+		fit: fitSummary(
+			sizeState
+				? pickerPost(sizeState)
+				: {
+						sizeSystem: start.sizeSystem ?? '',
+						size: start.size ?? '',
+						sizeWidth: start.sizeWidth ?? ''
+					},
+			styleState,
+			pickerSpecs(category, section),
+			fitNotes
+		),
+		more: moreSummary({
+			brand,
+			model,
+			quantity: Number(quantity) || 1,
+			unitLabel: UNIT_LABELS[unit],
+			tags,
+			notes,
+			acquiredOn
+		})
+	});
+
+	// An issue goes as soon as the user changes its field.
+	function clearOnChange(keys: readonly string[], read: () => unknown) {
+		let first = true;
+		$effect(() => {
+			read();
+			if (first) {
+				first = false;
+				return;
+			}
+			untrack(() => {
+				if (!keys.some((key) => key in issues)) return;
+				issues = Object.fromEntries(Object.entries(issues).filter(([key]) => !keys.includes(key)));
+			});
+		});
+	}
+	clearOnChange(['name'], () => name);
+	clearOnChange(['category'], () => category);
+	clearOnChange(['section'], () => section);
+	clearOnChange(['color'], () => color);
+	clearOnChange(['colorSecondary'], () => colorSecondary);
+	clearOnChange(['quantity', 'unit'], () => [quantity, unit]);
+	clearOnChange(['sizeSystem', 'size', 'sizeWidth'], () => sizeState);
+	clearOnChange(STYLE_FIELDS, () => styleState);
+	clearOnChange(['brand'], () => brand);
+	clearOnChange(['model'], () => model);
+	clearOnChange(['fitNotes'], () => fitNotes);
+	clearOnChange(['acquiredOn'], () => acquiredOn);
+	clearOnChange(['tags'], () => tags);
+	clearOnChange(['notes'], () => notes);
+
+	/** The form as text, to see whether anything changed since it opened. */
+	const snapshot = () =>
+		formRef
+			? JSON.stringify(
+					[...new FormData(formRef).entries()].filter(([, value]) => typeof value === 'string')
+				)
+			: '';
+	let startSnapshot = '';
+	let confirmOpen = $state(false);
+
+	onMount(() => {
+		// No keyboard over the form on a phone: the user taps the field to change.
+		if (!isMobile.current) nameRef?.focus();
+		// After the pickers have read their remembered choices.
+		void tick().then(() => (startSnapshot = snapshot()));
+	});
+
+	function cancel() {
+		if (snapshot() !== startSnapshot) confirmOpen = true;
+		else onDone(false);
+	}
+
+	/** Opens the sections that have an issue, then scrolls to the first one and focuses it. */
+	async function showFirstIssue() {
+		for (const part of SECTIONS) if (sectionInvalid(part)) open[part] = true;
+		await tick();
+		const field = formRef?.querySelector<HTMLElement>('[data-slot=field][data-invalid=true]');
+		if (!field) return;
+		const control = field.querySelector<HTMLElement>(
+			'input:not([type=hidden]), select, textarea, button'
+		);
+		field.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		control?.focus({ preventScroll: true });
+	}
 </script>
 
 <form
 	bind:this={formRef}
 	method="POST"
 	action="?/save"
-	class="flex flex-col gap-6"
+	class={cn('flex flex-col gap-8', TOUCH_CONTROLS)}
 	use:enhance={() => {
 		saving = true;
 		return async ({ result, update }) => {
@@ -84,8 +201,7 @@
 				const values = result.data?.values as Record<string, string> | undefined;
 				if (values && isCategory(values.category)) category = values.category;
 				if (issues._form) toast.error(issues._form);
-				await tick();
-				formRef?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+				await showFirstIssue();
 				return;
 			}
 			if (result.type === 'success') {
@@ -100,9 +216,9 @@
 		};
 	}}
 >
-	<Field.Group>
-		<Field.Field data-invalid={issues.name ? true : undefined}>
-			<Field.Label for="item-name">Name</Field.Label>
+	<ItemFormSection legend="Basics" invalid={Boolean(invalid('name', 'category', 'section'))}>
+		<Field.Field data-invalid={invalid('name')} class={FIELD}>
+			<Field.Label for="item-name" class={INVALID_LABEL}>Name</Field.Label>
 			<Input
 				bind:ref={nameRef}
 				id="item-name"
@@ -110,21 +226,22 @@
 				required
 				maxlength={200}
 				autocomplete="off"
+				autocapitalize="sentences"
 				bind:value={name}
-				aria-invalid={issues.name ? true : undefined}
+				aria-invalid={invalid('name')}
 			/>
 			<Field.Error errors={fieldErrors(issues.name)} />
 		</Field.Field>
 
-		<div class="grid gap-6 sm:grid-cols-2">
-			<Field.Field data-invalid={issues.category ? true : undefined}>
-				<Field.Label for="item-category">Category</Field.Label>
+		<div class="grid gap-4 sm:grid-cols-2">
+			<Field.Field data-invalid={invalid('category')} class={FIELD}>
+				<Field.Label for="item-category" class={INVALID_LABEL}>Category</Field.Label>
 				<NativeSelect.Root
 					id="item-category"
 					name="category"
 					bind:value={category}
 					class="w-full"
-					aria-invalid={issues.category ? true : undefined}
+					aria-invalid={invalid('category')}
 				>
 					{#each CATEGORIES as value (value)}
 						<NativeSelect.Option {value}>{CATEGORY_LABELS[value]}</NativeSelect.Option>
@@ -133,8 +250,8 @@
 				<Field.Error errors={fieldErrors(issues.category)} />
 			</Field.Field>
 
-			<Field.Field data-invalid={issues.section ? true : undefined}>
-				<Field.Label for="item-section">Section</Field.Label>
+			<Field.Field data-invalid={invalid('section')} class={FIELD}>
+				<Field.Label for="item-section" class={INVALID_LABEL}>Section</Field.Label>
 				<Combobox
 					id="item-section"
 					name="section"
@@ -146,21 +263,33 @@
 				/>
 				<Field.Error errors={fieldErrors(issues.section)} />
 			</Field.Field>
+		</div>
+	</ItemFormSection>
 
-			<Field.Field data-invalid={issues.color ? true : undefined} class="sm:col-span-2">
-				<Field.Label id="item-color-label">Color</Field.Label>
-				<ColorSwatches
-					name="color"
-					bind:value={color}
-					labelledby="item-color-label"
-					invalid={Boolean(issues.color)}
-					{denim}
-				/>
-				<Field.Error errors={fieldErrors(issues.color)} />
-			</Field.Field>
+	<ItemFormSection
+		legend="Color"
+		summary={summaries.color}
+		collapsible={isMobile.current}
+		invalid={sectionInvalid('color')}
+		bind:open={open.color}
+	>
+		<Field.Field data-invalid={invalid('color')} class={FIELD}>
+			<Field.Label id="item-color-label" class="sr-only">Color</Field.Label>
+			<ColorSwatches
+				name="color"
+				bind:value={color}
+				labelledby="item-color-label"
+				invalid={Boolean(issues.color)}
+				{denim}
+			/>
+			<Field.Error errors={fieldErrors(issues.color)} />
+		</Field.Field>
 
-			<Field.Field data-invalid={issues.colorSecondary ? true : undefined} class="sm:col-span-2">
-				<Field.Label id="item-color-secondary-label">Second color</Field.Label>
+		{#if showSecond}
+			<Field.Field data-invalid={invalid('colorSecondary')} class={FIELD}>
+				<Field.Label id="item-color-secondary-label" class={INVALID_LABEL}>
+					Second color
+				</Field.Label>
 				<ColorSwatches
 					name="colorSecondary"
 					bind:value={colorSecondary}
@@ -170,10 +299,67 @@
 				/>
 				<Field.Error errors={fieldErrors(issues.colorSecondary)} />
 			</Field.Field>
-		</div>
+		{:else}
+			<input type="hidden" name="colorSecondary" value={colorSecondary} />
+			<Button
+				variant="link"
+				class="h-11 w-fit px-0 text-sm md:h-9"
+				onclick={() => (showSecond = true)}
+			>
+				+ Second color
+			</Button>
+		{/if}
+	</ItemFormSection>
 
-		<Field.Field data-invalid={issues.quantity || issues.unit ? true : undefined}>
-			<Field.Label for="item-quantity">Quantity</Field.Label>
+	<ItemFormSection
+		legend="Size and fit"
+		summary={summaries.fit}
+		collapsible={isMobile.current}
+		invalid={sectionInvalid('fit')}
+		bind:open={open.fit}
+	>
+		<ItemDetailFields
+			idPrefix="item"
+			parts={['fit']}
+			{category}
+			{section}
+			sizeStart={start}
+			styleStart={start}
+			{fieldValues}
+			{tagsInUse}
+			{issues}
+			bind:sizeState
+			bind:styleState
+			bind:fitNotes
+		/>
+	</ItemFormSection>
+
+	<ItemFormSection
+		legend="More"
+		summary={summaries.more}
+		collapsible={isMobile.current}
+		invalid={sectionInvalid('more')}
+		bind:open={open.more}
+	>
+		<ItemDetailFields
+			idPrefix="item"
+			parts={['brand']}
+			{category}
+			{section}
+			sizeStart={start}
+			styleStart={start}
+			{fieldValues}
+			{tagsInUse}
+			{issues}
+			bind:brand
+			bind:model
+		/>
+
+		<Field.Field
+			data-invalid={invalid('quantity', 'unit')}
+			class="{FIELD} md:[&_[data-slot=button]]:size-9"
+		>
+			<Field.Label for="item-quantity" class={INVALID_LABEL}>Quantity</Field.Label>
 			<QuantityField
 				idPrefix="item"
 				bind:quantity
@@ -186,6 +372,7 @@
 
 		<ItemDetailFields
 			idPrefix="item"
+			parts={['notes']}
 			{category}
 			{section}
 			sizeStart={start}
@@ -193,20 +380,50 @@
 			{fieldValues}
 			{tagsInUse}
 			{issues}
-			bind:brand
-			bind:model
-			bind:fitNotes
 			bind:acquiredOn
 			bind:tags
 			bind:notes
 		/>
-	</Field.Group>
+	</ItemFormSection>
 
-	<div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-		<Button variant="outline" disabled={saving} onclick={() => onDone(false)}>Cancel</Button>
-		<Button type="submit" disabled={saving}>
+	<div
+		class="sticky bottom-0 z-10 -mx-(--card-spacing) -mt-4 -mb-(--card-spacing) grid grid-cols-2 gap-2 border-t bg-card/95 px-(--card-spacing) pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur max-sm:bg-background/95 sm:flex sm:justify-end"
+	>
+		<Button
+			variant="outline"
+			class="h-11 text-sm sm:min-w-24 md:h-9"
+			disabled={saving}
+			onclick={cancel}
+		>
+			Cancel
+		</Button>
+		<Button type="submit" class="h-11 text-sm sm:min-w-24 md:h-9" disabled={saving}>
 			{#if saving}<Spinner />{/if}
-			Save changes
+			Save
 		</Button>
 	</div>
 </form>
+
+<AlertDialog.Root bind:open={confirmOpen}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Discard your changes?</AlertDialog.Title>
+			<AlertDialog.Description>
+				The changes to {start.name} are not saved. They go when you close the form.
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel type="button">Keep editing</AlertDialog.Cancel>
+			<AlertDialog.Action
+				type="button"
+				variant="destructive"
+				onclick={() => {
+					confirmOpen = false;
+					onDone(false);
+				}}
+			>
+				Discard
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

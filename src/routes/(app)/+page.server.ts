@@ -1,4 +1,4 @@
-// The overview screen: category counts, items that need attention and items added last.
+// The overview screen: the items added last, the categories and the items that need attention.
 
 import { servicesOf } from '#lib/server/services.ts';
 import { loadOverview } from '#lib/overview/load.ts';

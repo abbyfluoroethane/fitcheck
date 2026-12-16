@@ -42,11 +42,18 @@ export function quickAddIntent(data: FormData): QuickAddIntent {
 }
 
 /**
- * What the route does after a good save. "next" stays on the screen and shows a toast.
+ * What the route does after a good save. "next" stays on the screen and shows the item in the
+ * "Added" strip.
  * "open" goes to the item screen. A refused photo always goes to the item screen.
  */
-export type QuickAddEnd =
-	{ kind: 'next'; saved: { id: string; name: string } } | { kind: 'open'; url: string };
+export interface QuickAddSaved {
+	id: string;
+	name: string;
+	category: ItemDetail['category'];
+	photoId: string | null;
+}
+
+export type QuickAddEnd = { kind: 'next'; saved: QuickAddSaved } | { kind: 'open'; url: string };
 
 export function quickAddEnd(
 	result: Extract<QuickAddResult, { ok: true }>,
@@ -55,7 +62,10 @@ export function quickAddEnd(
 	const { item, photoFailed } = result;
 	if (photoFailed) return { kind: 'open', url: `${itemUrl(item.id)}?photoError=1` };
 	if (intent === 'open') return { kind: 'open', url: itemUrl(item.id) };
-	return { kind: 'next', saved: { id: item.id, name: item.name } };
+	return {
+		kind: 'next',
+		saved: { id: item.id, name: item.name, category: item.category, photoId: item.primaryPhotoId }
+	};
 }
 
 /** The first choices of the quick add form, from the query parameters. */

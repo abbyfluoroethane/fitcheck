@@ -68,7 +68,15 @@ describe('quickAdd', () => {
 		const result = await quickAdd(createFakeServices(), form(base));
 		if (!result.ok) throw new Error('expected a saved item');
 		const end = quickAddEnd(result, 'next');
-		expect(end).toEqual({ kind: 'next', saved: { id: result.item.id, name: 'Black tee' } });
+		expect(end).toEqual({
+			kind: 'next',
+			saved: {
+				id: result.item.id,
+				name: 'Black tee',
+				category: result.item.category,
+				photoId: null
+			}
+		});
 	});
 
 	it('goes to the item after "open"', async () => {

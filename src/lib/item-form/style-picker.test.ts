@@ -31,9 +31,13 @@ describe('style picker', () => {
 		expect(hasStyle(emptyStyle())).toBe(false);
 	});
 
-	it('shows chips for a list of 8 or fewer and a dropdown for a longer one', () => {
-		expect(listControl(specOf('bottoms', 'Jeans', 'fit'))).toBe('chips');
-		expect(listControl(specOf('bottoms', 'Jeans', 'rise'))).toBe('chips');
+	it('picks the control per field, the same in every category', () => {
+		expect(listControl(specOf('bottoms', 'Jeans', 'fit'))).toBe('segmented');
+		expect(listControl(specOf('bottoms', 'Jeans', 'rise'))).toBe('segmented');
+		expect(listControl(specOf('shoes', 'Heels', 'heel'))).toBe('segmented');
+		expect(listControl(specOf('bottoms', 'Jeans', 'length'))).toBe('chips');
+		expect(listControl(specOf('dresses_skirts', 'Dresses', 'length'))).toBe('chips');
+		expect(listControl(specOf('tops', 'T-shirts', 'silhouette'))).toBe('select');
 		expect(listControl(specOf('bottoms', 'Jeans', 'cut'))).toBe('select');
 		expect(listControl(specOf('tops', 'T-shirts', 'neckline'))).toBe('select');
 		expect(listControl(specOf('tops', 'T-shirts', 'sleeve'))).toBe('chips');

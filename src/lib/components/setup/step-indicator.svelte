@@ -2,11 +2,13 @@
 	// Where the visitor is in the wizard. On a wide screen: a row of the seven numbered steps.
 	// On a phone: "Step 3 of 7", the step title and a progress bar.
 	// A done step shows a check. When setup is complete, each step is a link.
+	// The current step has the look of a selected choice (SELECTED in shared/selected.ts).
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import { Progress } from '../ui/progress';
 	import { cn } from '../../utils';
 	import { isStepDone, type SetupProgress } from '../../setup/progress';
 	import { SETUP_STEPS, stepIndex, stepUrl } from '../../setup/steps';
+	import { GROUP_LABEL } from './look';
 
 	let { progress }: { progress: SetupProgress } = $props();
 
@@ -17,10 +19,7 @@
 
 <nav aria-label="Setup steps">
 	<div class="flex flex-col gap-2 sm:hidden">
-		<div class="flex items-baseline justify-between gap-2 text-sm">
-			<span class="font-medium">{SETUP_STEPS[current].title}</span>
-			<span class="text-muted-foreground">Step {current + 1} of {total}</span>
-		</div>
+		<p class={cn(GROUP_LABEL, 'tabular-nums')}>Step {current + 1} of {total}</p>
 		<Progress
 			class="bg-foreground/10"
 			value={current + 1}
@@ -39,16 +38,15 @@
 					href={complete ? stepUrl(entry.id) : undefined}
 					aria-current={active ? 'step' : undefined}
 					class={cn(
-						'group flex flex-col items-center gap-1.5 rounded-md text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-						active ? 'font-medium text-foreground' : 'text-muted-foreground'
+						'group flex min-h-11 flex-col items-center gap-1.5 rounded-md text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+						active ? 'font-semibold text-foreground' : 'text-muted-foreground'
 					)}
 				>
 					<span
 						class={cn(
-							'flex size-7 items-center justify-center rounded-full border text-xs font-medium transition-colors',
-							active && 'border-primary bg-primary text-primary-foreground',
-							!active && done && 'border-primary text-primary',
-							!active && !done && 'bg-card',
+							'flex size-8 items-center justify-center rounded-full border bg-card text-xs font-medium tabular-nums transition-colors',
+							active && 'border-ring bg-accent font-semibold text-accent-foreground',
+							!active && done && 'text-foreground',
 							complete && !active && 'group-hover:bg-muted'
 						)}
 					>

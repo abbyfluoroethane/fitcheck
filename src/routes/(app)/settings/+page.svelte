@@ -1,13 +1,14 @@
 <script lang="ts">
-	// The settings screen.
+	// The settings screen: Appearance, Claude connector, Account, then Server for admins.
+	// On a phone the parts are plain sections with a hairline between them. From md: cards.
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import AccountCard from '#lib/components/settings/account-card.svelte';
 	import AppearanceCard from '#lib/components/settings/appearance-card.svelte';
 	import ConnectorCard from '#lib/components/settings/connector-card.svelte';
-	import LoginCard from '#lib/components/settings/login-card.svelte';
-	import UsersCard from '#lib/components/settings/users-card.svelte';
+	import ServerSection from '#lib/components/settings/server-section.svelte';
 	import { Page, PageHeader } from '#lib/components/shared/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
+	import { Separator } from '#lib/components/ui/separator/index.ts';
 	import type { SetupFormResult } from '#lib/setup/form.ts';
 	import type { PageProps } from './$types';
 
@@ -17,12 +18,7 @@
 </script>
 
 <Page width="narrow">
-	<PageHeader
-		title="Settings"
-		description={data.isAdmin
-			? 'The look, the login, the users and the Claude connector.'
-			: 'The look and the Claude connector.'}
-	/>
+	<PageHeader title="Settings" />
 	{#if data.devAuthBypass}
 		<Alert.Root>
 			<TriangleAlertIcon />
@@ -32,30 +28,39 @@
 			</Alert.Description>
 		</Alert.Root>
 	{/if}
-	<AppearanceCard />
-	{#if data.settings}
-		<LoginCard
-			input={{
-				origin: data.origin,
-				issuer: data.settings.OIDC_ISSUER,
-				clientId: data.settings.OIDC_CLIENT_ID,
-				allowedSubs: data.settings.OIDC_ALLOWED_SUBS,
-				ownerName:
-					data.users
-						.filter((user) => user.isAdmin)
-						.map((user) => user.name)
-						.join(', ') ||
-					data.owner?.name ||
-					null
-			}}
+	<div class="flex flex-col gap-7 md:gap-6">
+		<AppearanceCard />
+		<Separator class="md:hidden" />
+		<ConnectorCard
+			mcpUrl={data.mcpUrl}
+			token={data.settings?.MCP_API_TOKEN ?? null}
+			connections={data.connections}
+			{result}
 		/>
-		<UsersCard users={data.users} allowAnyUser={data.allowAnyUser} />
-	{/if}
-	<ConnectorCard
-		mcpUrl={data.mcpUrl}
-		token={data.settings?.MCP_API_TOKEN ?? null}
-		connections={data.connections}
-		{result}
-	/>
-	<AccountCard user={data.user} isAdmin={data.isAdmin} />
+		<Separator class="md:hidden" />
+		<AccountCard user={data.user} isAdmin={data.isAdmin} />
+		{#if data.settings}
+			<Separator class="md:hidden" />
+			<ServerSection
+				login={{
+					origin: data.origin,
+					issuer: data.settings.OIDC_ISSUER,
+					clientId: data.settings.OIDC_CLIENT_ID,
+					allowedSubs: data.settings.OIDC_ALLOWED_SUBS,
+					ownerName:
+						data.users
+							.filter((user) => user.isAdmin)
+							.map((user) => user.name)
+							.join(', ') ||
+						data.owner?.name ||
+						null
+				}}
+				clientSecret={data.settings.OIDC_CLIENT_SECRET}
+				callbackUrl={data.callbackUrl}
+				users={data.users}
+				allowAnyUser={data.allowAnyUser}
+				{result}
+			/>
+		{/if}
+	</div>
 </Page>

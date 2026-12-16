@@ -1,7 +1,7 @@
-// The settings screen: the look, the login settings, the users, the Claude connector and the
-// account. Each login setting links to its step of the setup wizard. The static MCP token actions
-// are the same as in the wizard (src/lib/setup/actions.server.ts). The connected MCP clients come
-// from src/lib/server/oauth.ts.
+// The settings screen: the look, the Claude connector, the account and, for admins, the server
+// (login settings and users). The login settings open an editor on this screen. Their actions and
+// the static MCP token actions are the same as in the wizard (src/lib/setup/actions.server.ts),
+// but a save stays on this screen. The connected MCP clients come from src/lib/server/oauth.ts.
 //
 // Every user sees the look, their own connections and their account. Only admins
 // (OIDC_ALLOWED_SUBS) see and change the login, the users and the static token.
@@ -10,6 +10,7 @@ import { fail } from '@sveltejs/kit';
 import { isAdmin } from '#lib/server/auth.ts';
 import { getDb } from '#lib/server/db/index.ts';
 import { getEnv } from '#lib/server/env.ts';
+import { checkIssuer } from '#lib/server/issuer-check.ts';
 import { listConnections, revokeConnection } from '#lib/server/oauth.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { generateSecret, settingsView } from '#lib/server/setup.ts';
@@ -23,6 +24,11 @@ const deps = (): setup.SetupDeps => ({ env: getEnv(), store: getSettings() });
 
 const adminOnly = () => fail(403, { error: 'Only an admin can change this.' });
 
+/** The wizard goes on to the next step after a save. The settings screen stays. */
+function stay(outcome: setup.SetupOutcome, step: string): setup.SetupOutcome {
+	return outcome.kind === 'redirect' ? { kind: 'data', data: { step, saved: true } } : outcome;
+}
+
 export const load: PageServerLoad = ({ locals }) => {
 	const env = getEnv();
 	const meta: PageMeta = { title: 'Settings', crumbs: [{ label: 'Settings' }] };
@@ -31,6 +37,7 @@ export const load: PageServerLoad = ({ locals }) => {
 	return {
 		...meta,
 		origin: env.origin,
+		callbackUrl: `${env.origin}/auth/callback`,
 		mcpUrl: env.mcp.resource,
 		user,
 		isAdmin: admin,
@@ -52,6 +59,19 @@ export const load: PageServerLoad = ({ locals }) => {
 };
 
 export const actions: Actions = {
+	testIssuer: async ({ locals, request }) => {
+		if (!setup.ownerOf(locals.user, getEnv())) return adminOnly();
+		return settle(await setup.testIssuer(deps(), await request.formData(), checkIssuer));
+	},
+	saveIssuer: async ({ locals, request }) => {
+		if (!setup.ownerOf(locals.user, getEnv())) return adminOnly();
+		const outcome = await setup.saveIssuer(deps(), await request.formData(), checkIssuer);
+		return settle(stay(outcome, 'issuer'));
+	},
+	saveClient: async ({ locals, request }) => {
+		if (!setup.ownerOf(locals.user, getEnv())) return adminOnly();
+		return settle(stay(setup.saveClient(deps(), await request.formData()), 'client'));
+	},
 	generateMcpToken: ({ locals }) => {
 		if (!setup.ownerOf(locals.user, getEnv())) return adminOnly();
 		return settle(setup.generateMcpToken(deps(), generateSecret));

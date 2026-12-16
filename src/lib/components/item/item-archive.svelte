@@ -1,10 +1,12 @@
 <script lang="ts">
-	// The quiet archive button at the end of the item screen. It asks first.
+	// The "⋯" menu of the item screen header, with Archive item in it. Archive asks first.
 	import { enhance } from '$app/forms';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
+	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import { toast } from 'svelte-sonner';
 	import * as AlertDialog from '../ui/alert-dialog';
 	import { Button } from '../ui/button';
+	import * as DropdownMenu from '../ui/dropdown-menu';
 	import { Spinner } from '../ui/spinner';
 
 	let { name }: { name: string } = $props();
@@ -13,15 +15,23 @@
 	let busy = $state(false);
 </script>
 
-<AlertDialog.Root bind:open>
-	<AlertDialog.Trigger>
+<DropdownMenu.Root>
+	<DropdownMenu.Trigger>
 		{#snippet child({ props })}
-			<Button {...props} variant="ghost" class="self-start text-muted-foreground">
-				<ArchiveIcon />
-				Archive item
+			<Button {...props} variant="outline" class="size-11 md:size-9" aria-label="More actions">
+				<EllipsisIcon />
 			</Button>
 		{/snippet}
-	</AlertDialog.Trigger>
+	</DropdownMenu.Trigger>
+	<DropdownMenu.Content align="end" class="min-w-48">
+		<DropdownMenu.Item onSelect={() => (open = true)}>
+			<ArchiveIcon />
+			Archive item
+		</DropdownMenu.Item>
+	</DropdownMenu.Content>
+</DropdownMenu.Root>
+
+<AlertDialog.Root bind:open>
 	<AlertDialog.Content>
 		<form
 			method="POST"

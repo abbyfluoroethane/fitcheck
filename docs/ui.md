@@ -1,14 +1,14 @@
 # fitcheck UI
 
-The UI is shadcn-svelte with its defaults. This file says what we took from the shadcn-svelte docs, how the components got here, and the rules for every screen.
+The UI is shadcn-svelte, preset `b75cayCRxg` (style `mira`), with the lilac and ink colors of the app icon in the theme variables. This file says what we took from the shadcn-svelte docs, how the components got here, and the rules for every screen.
 
 ## Decisions
 
 | Topic       | Decision                                                                 | Source                                                                          |
 | ----------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| Style       | `vega`, the classic shadcn look. It is the first choice of `init`        | [CLI](https://shadcn-svelte.com/docs/cli)                                       |
-| Base color  | Neutral, OKLCH variables, radius `0.625rem`                              | [Theming](https://shadcn-svelte.com/docs/theming)                               |
-| Font        | Inter (`@fontsource-variable/inter`), the font of the `vega` preset      | [CLI](https://shadcn-svelte.com/docs/cli)                                       |
+| Style       | `mira`, from preset `b75cayCRxg` (`shadcn-svelte apply --preset`)        | [CLI](https://shadcn-svelte.com/docs/cli)                                       |
+| Colors      | Lilac and ink from the icon, in the shadcn variables. Radius `0.625rem`  | [Theming](https://shadcn-svelte.com/docs/theming)                               |
+| Font        | IBM Plex Sans for text. Bricolage Grotesque as `font-heading`            | [CLI](https://shadcn-svelte.com/docs/cli)                                       |
 | Icons       | `@lucide/svelte`, one import per icon: `@lucide/svelte/icons/<name>`     | [Manual installation](https://shadcn-svelte.com/docs/installation/manual)       |
 | Class merge | `cn` from the `cn` package, exported again by `src/lib/utils.ts`         | [Manual installation](https://shadcn-svelte.com/docs/installation/manual)       |
 | Color mode  | `mode-watcher`: `ModeWatcher` in the root layout, light, dark and system | [Dark mode](https://shadcn-svelte.com/docs/dark-mode/svelte)                    |
@@ -82,7 +82,8 @@ File names of components are kebab-case, like the shadcn-svelte files.
 
 - Sidebar entries: Add item (primary), Overview, Closet with the eight categories and their counts, Settings. The footer has the theme menu and the owner with a menu (settings, sign out).
 - On a wide screen the sidebar collapses to icons: the trigger, the rail, or Ctrl+B / Cmd+B. The `sidebar_state` cookie keeps the state, and `(app)/+layout.server.ts` reads it for the first paint.
-- Under 768 px the sidebar is a Sheet that the `Sidebar.Trigger` opens. It closes after a navigation. There is no bottom tab bar. The header also shows an Add button on a phone.
+- Under 768 px the sidebar is a Sheet that the `Sidebar.Trigger` opens. It closes after a navigation. There is no bottom tab bar (decided again in package G). The header also shows an Add button on a phone.
+- The shell has a "Skip to content" link to `#content`, and `NavProgress` (a thin bar while a navigation takes more than 150 ms). Error screens use `shell/error-message.svelte`.
 - The counts come from `ItemService.listSections()` in `(app)/+layout.server.ts`. The load depends on `app:counts`. A form action reloads it. After a change with no form action, call `invalidate('app:counts')`.
 
 ### What a screen gives the shell
@@ -97,7 +98,7 @@ const meta: PageMeta = {
 return { ...meta, ...data };
 ```
 
-The root layout puts `title` in the browser tab. The header shows `crumbs`. The last crumb is the screen and has no `href`. On a phone only the last crumb shows. A screen does not write its own `<title>`.
+The root layout puts `title` in the browser tab. The header shows `crumbs`. The last crumb is the screen and has no `href`. On a phone the header shows the parent crumb as a back link, not the screen title, because the `h1` already shows it. A screen does not write its own `<title>`.
 
 ### Addresses
 
@@ -117,59 +118,65 @@ Links are plain `href` values from these helpers. fitcheck has no base path, so 
 
 Import them from `#lib/components/shared/index.ts`. A builder does not change them in silence. If a change is necessary, make it and describe it first in the report.
 
-| Component          | Props                                                                           | Use                                                                     |
-| ------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `Page`             | `width?: 'full' \| 'narrow'`, `class?`, children                                | The body of every screen in the shell. `narrow` is one column, 42 rem   |
-| `PageHeader`       | `title`, `description?`, `actions?` (snippet), `class?`                         | The `h1` of a screen with its buttons                                   |
-| `SectionHeading`   | `title`, `count?`, `action?` (snippet), `class?`                                | The `h2` of a part of a screen                                          |
-| `ItemGrid`         | `class?`, children                                                              | The dense grid: 3 columns on a phone, more with more room               |
-| `ItemCard`         | `item: Item`, `showSection?`, `showStatus?: 'attention' \| 'always' \| 'never'` | One item in a grid: 3:4 photo, name, section, badge. A link to the item |
-| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `variant?`, `loading?`, `class?`                | One photo in a 3:4 `AspectRatio`, or the placeholder                    |
-| `PhotoPlaceholder` | `category?`, `class?`                                                           | Fills a box when there is no photo                                      |
-| `CategoryIcon`     | `category`, `class?`                                                            | The icon of a category                                                  |
-| `StatusBadge`      | `status`, `class?`                                                              | The status as a `Badge`                                                 |
-| `StatusToggle`     | `bind:value`, `name?`, `onValueChange?`, `disabled?`, `size?`, `class?`         | The status quick switch. With `name` it posts in a form                 |
-| `CenteredPage`     | `width?: 'sm' \| 'lg'`, `class?`, children                                      | A screen with no sidebar: login, setup, errors                          |
-| `Brand`            | `class?`                                                                        | The app mark                                                            |
+| Component          | Props                                                                           | Use                                                                   |
+| ------------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Page`             | `width?: 'full' \| 'narrow'`, `class?`, children                                | The body of every screen in the shell. `narrow` is one column, 42 rem |
+| `PageHeader`       | `title`, `description?`, `actions?` (snippet), `class?`                         | The `h1` of a screen with its buttons                                 |
+| `SectionHeading`   | `title`, `count?`, `action?` (snippet), `class?`                                | The `h2` of a part of a screen                                        |
+| `ItemGrid`         | `class?`, children                                                              | The grid: 2 columns on a phone, then columns of 10 rem                |
+| `ItemCard`         | `item: Item`, `showSection?`, `showStatus?: 'attention' \| 'always' \| 'never'` | One item in a grid: 3:4 photo, name, one plain meta line. A link      |
+| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `variant?`, `loading?`, `class?`                | One photo in a 3:4 `AspectRatio`, or the placeholder                  |
+| `PhotoPlaceholder` | `category?`, `class?`                                                           | Fills a box when there is no photo                                    |
+| `CategoryIcon`     | `category`, `class?`                                                            | The icon of a category                                                |
+| `StatusBadge`      | `status`, `onPhoto?`, `class?`                                                  | The status as a `Badge`. `onPhoto` gives it a solid background        |
+| `StatusToggle`     | `bind:value`, `name?`, `onValueChange?`, `disabled?`, `size?`, `class?`         | The status quick switch. With `name` it posts in a form               |
+| `CenteredPage`     | `width?: 'sm' \| 'lg'`, `class?`, children                                      | A screen with no sidebar: login, setup, errors                        |
+| `Brand`            | `wordmark?`, `size?: 'md' \| 'lg'`, `class?`                                    | The hanger mark on a lilac tile, with the lowercase wordmark          |
 
 Status looks are in `src/lib/shared/status.ts`: love is `default`, OK is `secondary`, rarely worn is `outline`, donate is `destructive`.
 
 ## Which component for which job
 
-| Job                                   | Component                                                                         |
-| ------------------------------------- | --------------------------------------------------------------------------------- |
-| An action                             | `Button`. One `default` button per screen. Others are `outline` or `ghost`        |
-| A link that looks like a button       | `Button` with `href`                                                              |
-| A form field                          | `Field.Field` with `Field.Label`, the control, `Field.Description`, `Field.Error` |
-| A group of fields                     | `Field.Group`. With a legend: `Field.Set` and `Field.Legend`                      |
-| Text input                            | `Input`, `Textarea`. With an icon or a button inside: `InputGroup`                |
-| One of a few choices, all in view     | `ToggleGroup` (`type="single"`) or `RadioGroup`                                   |
-| One of many choices                   | `NativeSelect` on a phone-first form. `Select` when the list needs more than text |
-| Pick or type a value (section, color) | `Popover` with `Command` (the combobox pattern)                                   |
-| On or off                             | `Switch` for a setting that applies at once. `Checkbox` in a form                 |
-| A box of related content              | `Card`                                                                            |
-| A row in a list                       | `Item` (`Item.Root`, `Item.Media`, `Item.Content`, `Item.Actions`)                |
-| Nothing to show                       | `Empty` with one action                                                           |
-| A tag, a status, a count              | `Badge`                                                                           |
-| A message in the page                 | `Alert`. `variant="destructive"` for an error                                     |
-| The result of an action               | `toast` from `svelte-sonner`                                                      |
-| Confirm a change that loses data      | `AlertDialog`                                                                     |
-| A task over the page                  | `Dialog` on a wide screen, `Drawer` on a phone (filters, photo actions)           |
-| A menu of actions                     | `DropdownMenu`                                                                    |
-| Loading                               | `Skeleton` for content, `Spinner` in a button                                     |
-| Steps                                 | A row of numbered steps in the setup package, with `Progress` on a phone          |
-| A photo frame                         | `ItemPhoto`, or `AspectRatio` with `ratio={3 / 4}`                                |
+| Job                                   | Component                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| An action                             | `Button`. One `default` button per screen. Others are `outline` or `ghost`            |
+| A link that looks like a button       | `Button` with `href`                                                                  |
+| A form field                          | `Field.Field` with `Field.Label`, the control, `Field.Description`, `Field.Error`     |
+| A group of fields                     | `Field.Group`. With a legend: `Field.Set` and `Field.Legend`                          |
+| Text input                            | `Input`, `Textarea`. With an icon or a button inside: `InputGroup`                    |
+| One of a few choices, all in view     | `ToggleGroup` (`type="single"`) or `RadioGroup`                                       |
+| One of many choices                   | `NativeSelect` on a phone-first form. `Select` when the list needs more than text     |
+| Pick or type a value (section, color) | `Popover` with `Command` (the combobox pattern)                                       |
+| A setting with an editor              | A tappable `Item` row with a chevron that opens a `Dialog` (wide) or `Drawer` (phone) |
+| On or off                             | `Switch` for a setting that applies at once. `Checkbox` in a form                     |
+| A box of related content              | `Card`                                                                                |
+| A row in a list                       | `Item` (`Item.Root`, `Item.Media`, `Item.Content`, `Item.Actions`)                    |
+| Nothing to show                       | `Empty` with one action                                                               |
+| A tag, a status, a count              | `Badge`                                                                               |
+| A message in the page                 | `Alert`. `variant="destructive"` for an error                                         |
+| The result of an action               | `toast` from `svelte-sonner`                                                          |
+| Confirm a change that loses data      | `AlertDialog`                                                                         |
+| A task over the page                  | `Dialog` on a wide screen, `Drawer` on a phone (filters, photo actions)               |
+| A menu of actions                     | `DropdownMenu`                                                                        |
+| Loading                               | `Skeleton` for content, `Spinner` in a button                                         |
+| Steps                                 | A row of numbered steps in the setup package, with `Progress` on a phone              |
+| A photo frame                         | `ItemPhoto`, or `AspectRatio` with `ratio={3 / 4}`                                    |
 
 ## Rules
 
 ### Look
 
-- Use the theme colors through Tailwind: `bg-background`, `text-muted-foreground`, `bg-primary`, `border`. Do not write a hex or OKLCH color in a component.
-- Do not add a font, a shadow style or a radius. Use what the components have.
-- Type: `text-2xl font-semibold tracking-tight` for the `h1` (in `PageHeader`), `text-sm font-medium` for an `h2` (in `SectionHeading`), `text-sm` for body text, `text-xs text-muted-foreground` for small notes.
-- Spacing: `gap-6` between the parts of a screen, `gap-3` or `gap-4` in a part, `gap-2` between a control and its neighbor. `Page` sets the padding of a screen. Do not add an outer padding.
-- Photos are 3:4, `object-cover`, `rounded-lg`.
-- A touch target is at least 36 px high. On a phone-first screen (quick add) use `size="lg"` for the main buttons.
+- Use the theme colors through Tailwind: `bg-background`, `text-muted-foreground`, `bg-primary`, `bg-accent`, `ring-ring`, `border`. Do not write a hex or OKLCH color in a component. The theme is only in `src/app.css`, in the shadcn variables. Do not add a variable.
+- The lilac is the accent: `accent` (a tint, for selected and hover), `ring` (focus and the border of a selected choice) and, in dark, `primary`. Use it for state, not for decoration.
+- Selected is never solid `primary`. A selected chip, toggle, segment or swatch uses `SELECTED` from `#lib/components/shared/selected.ts`. Solid `primary` is for the one main action of a screen.
+- Fonts: `font-heading` (Bricolage Grotesque) for the wordmark, the `h1`, the `h2` of a screen part and the name of an item on its page. Everything else is the body font. Do not add another font, a shadow style or a radius.
+- Type: the `h1` is `font-heading text-3xl font-semibold tracking-tight` (in `PageHeader`). The `h2` of a screen part is `font-heading text-lg font-semibold tracking-tight` (in `SectionHeading`). A group label in a form or a list is `text-xs font-medium uppercase tracking-wide text-muted-foreground`. Body is `text-sm`. Small notes are `text-xs text-muted-foreground`.
+- Spacing: `gap-8` or `gap-10` between the major parts of a screen, `gap-3` or `gap-4` in a part, `gap-2` between a control and its neighbor. `Page` sets the padding of a screen. Do not add an outer padding.
+- Photos are 3:4 and `rounded-lg`. In a grid, `object-cover`. Where one photo is the subject (the item page, the viewer), show it whole: `object-contain` on `bg-muted`.
+- Metadata on a card is plain text, two lines at most, no pills. A `Badge` on a photo is for an attention state only.
+- A touch target is at least 44 px on a phone and 36 px from `md:`. Use `size="lg"` for the main buttons of a phone-first screen.
+- The main action of a long form stays in view: a sticky bar at the bottom of the form (`sticky bottom-0 border-t bg-background/95 backdrop-blur`, with the safe-area padding).
+- A choice of 2 to 4 short options is an equal-width segmented row. 5 to 8 options are wrapping chips. More is a `NativeSelect`.
 
 ### Color mode
 

@@ -21,12 +21,16 @@
 	const result: SetupFormResult | null = $derived(form ?? null);
 </script>
 
-<CenteredPage width="lg">
+<CenteredPage width="lg" class="min-h-[calc(100svh-3rem)] md:min-h-[calc(100svh-5rem)]">
 	{#if data.locked}
 		<SetupLocked />
 	{:else}
 		{#if data.complete}
-			<Button variant="ghost" size="sm" href={SETTINGS_PATH} class="-mb-2 self-start">
+			<Button
+				variant="ghost"
+				href={SETTINGS_PATH}
+				class="-mb-4 h-11 self-start px-2 text-sm md:h-9"
+			>
 				<ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
 				Settings
 			</Button>

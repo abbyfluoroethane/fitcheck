@@ -21,7 +21,7 @@
 	const warnings = $derived(originWarnings(origin, browserOrigin ?? requestOrigin));
 </script>
 
-<Card.Root>
+<Card.Root class="text-sm md:[--card-spacing:--spacing(6)]">
 	<StepHeader step="origin" />
 	<form method="POST" use:enhance class="contents">
 		<input type="hidden" name="step" value="origin" />

@@ -4,15 +4,19 @@
 	import * as Card from '../ui/card';
 </script>
 
-<Card.Root>
+<Card.Root class="text-sm md:[--card-spacing:--spacing(6)]">
 	<Card.Header>
 		<div class="mb-2 flex size-10 items-center justify-center rounded-lg bg-muted">
 			<KeyRoundIcon class="size-5" aria-hidden="true" />
 		</div>
-		<Card.Title class="text-lg">Open the setup link</Card.Title>
-		<Card.Description>Only the person who runs the server can set up fitcheck.</Card.Description>
+		<h1 class="font-heading text-3xl font-semibold tracking-tight text-balance">
+			Open the setup link
+		</h1>
+		<Card.Description class="text-sm">
+			Only the person who runs the server can set up fitcheck.
+		</Card.Description>
 	</Card.Header>
-	<Card.Content class="flex flex-col gap-4 text-sm">
+	<Card.Content class="flex flex-col gap-4">
 		<p>The server prints the setup link in its log when it starts. The line looks like this:</p>
 		<pre class="overflow-x-auto rounded-md border bg-muted/50 px-3 py-2 font-mono text-xs"><code
 				>fitcheck setup: open https://&lt;your address&gt;/setup?token=&lt;token&gt;</code

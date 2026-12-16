@@ -13,7 +13,9 @@ import {
 	groupByCategory,
 	groupBySection,
 	hasFilters,
+	itemAndStyleCount,
 	itemCount,
+	moreFilterCount,
 	parseClosetState,
 	styleFilterFields,
 	withStyle
@@ -220,9 +222,9 @@ describe('active filters', () => {
 			'T-shirts',
 			'Color: Red',
 			'Tag: warm',
-			'Rarely worn',
+			'Status: Rarely worn',
 			'No photo',
-			'With archived'
+			'Show archived'
 		]);
 		expect(filters[1].without).toEqual({ ...state, color: null });
 		expect(closetUrl(filters[4].without)).not.toContain('photo=');
@@ -258,6 +260,14 @@ describe('closet view and empty states', () => {
 		expect(closetTitle(parse('category=dresses_skirts'))).toBe('Dresses and skirts');
 		expect(itemCount(1)).toBe('1 item');
 		expect(itemCount(0)).toBe('0 items');
+		expect(itemAndStyleCount(11, 11)).toBe('11 items');
+		expect(itemAndStyleCount(11, 9)).toBe('11 items · 9 styles');
+		expect(itemAndStyleCount(2, 1)).toBe('2 items · 1 style');
+	});
+
+	it('counts the filters behind "More filters"', () => {
+		expect(moreFilterCount(parse('category=tops&status=love&color=red'))).toBe(0);
+		expect(moreFilterCount(parse('category=tops&tag=warm&photo=none&fit=oversized'))).toBe(3);
 	});
 });
 
@@ -354,9 +364,13 @@ describe('loadCloset', () => {
 
 	it('hides archived items unless asked', async () => {
 		const services = await setup();
-		expect((await loadCloset(services, url('category=bottoms'))).items).toHaveLength(3);
+		const some = await loadCloset(services, url('category=bottoms'));
+		expect(some.items).toHaveLength(3);
+		expect(some.archivedCount).toBe(1);
 		const all = await loadCloset(services, url('category=bottoms&archived=1'));
 		expect(all.items).toHaveLength(4);
+		expect(all.archivedCount).toBe(1);
+		expect((await loadCloset(services, url('category=tops'))).archivedCount).toBe(0);
 	});
 
 	it('shows only items with no photo', async () => {

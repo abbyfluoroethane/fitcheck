@@ -1,6 +1,6 @@
 <script lang="ts">
-	// The photos of an item: the chosen photo large, a row of thumbs, and the photo actions.
-	// A click on the large photo opens the original. Add photo posts as soon as the user picks a
+	// The photos of an item: the photos whole, in a swipe track with dots on a phone and a strip of
+	// thumbnails from sm:, and the photo actions. A click on a photo opens the full-bleed viewer. Add photo posts as soon as the user picks a
 	// file. Remove asks first. With background removal set up, the menu removes the background of
 	// a photo or puts it back.
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -10,9 +10,11 @@
 	import Undo2Icon from '@lucide/svelte/icons/undo-2';
 	import StarIcon from '@lucide/svelte/icons/star';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { toast } from 'svelte-sonner';
 	import { photoUrl, type ItemDetail } from '../../shared/types';
 	import { cn } from '../../utils';
+	import CategoryIcon from '../shared/category-icon.svelte';
 	import ItemPhoto from '../shared/item-photo.svelte';
 	import * as AlertDialog from '../ui/alert-dialog';
 	import { Button } from '../ui/button';
@@ -36,11 +38,40 @@
 	let cutoutForm = $state<HTMLFormElement | null>(null);
 	let restoreForm = $state<HTMLFormElement | null>(null);
 	let cutting = $state(false);
+	let dragging = $state(false);
+	let track = $state<HTMLDivElement | null>(null);
 	/** Changes after a background change, so the browser loads the new copies. */
 	let version = $state(0);
 
 	const shown = $derived(shownPhoto(item.photos, chosenId));
-	const shownIndex = $derived(shown ? item.photos.indexOf(shown) + 1 : 0);
+	const shownIndex = $derived(shown ? item.photos.indexOf(shown) : -1);
+
+	/** The slide that the track shows now. */
+	const trackIndex = () =>
+		track && track.clientWidth > 0 ? Math.round(track.scrollLeft / track.clientWidth) : 0;
+
+	/** A swipe picks the photo, so the menu acts on the one in view. */
+	function onTrackScroll() {
+		const photo = item.photos[trackIndex()];
+		if (photo && photo.id !== shown?.id) chosenId = photo.id;
+	}
+
+	// A thumbnail click, an upload or a removal moves the track to the shown photo.
+	$effect(() => {
+		const index = shownIndex;
+		if (!track || index < 0 || trackIndex() === index) return;
+		track.scrollTo({ left: index * track.clientWidth, behavior: 'smooth' });
+	});
+
+	/** A file dropped on the empty photo box or the add tile uploads at once. */
+	function dropFile(event: DragEvent) {
+		event.preventDefault();
+		dragging = false;
+		const files = event.dataTransfer?.files;
+		if (!fileInput || !files?.length || uploading) return;
+		fileInput.files = files;
+		uploadForm?.requestSubmit();
+	}
 	const failureText = (data: Record<string, unknown> | undefined, fallback: string) => {
 		const issues = data?.issues as Record<string, string> | undefined;
 		return issues ? (Object.values(issues)[0] ?? fallback) : fallback;
@@ -64,35 +95,68 @@
 	};
 </script>
 
+{#snippet primaryBadge(className: string)}
+	<span
+		class={cn(
+			'pointer-events-none absolute flex items-center justify-center rounded-full bg-background/80 text-foreground backdrop-blur-sm [&_svg]:size-3.5',
+			className
+		)}
+		title="Primary photo"
+	>
+		<StarIcon class="fill-current" aria-hidden="true" />
+		<span class="sr-only">Primary photo</span>
+	</span>
+{/snippet}
+
 <section class="flex flex-col gap-3" aria-label="Photos">
 	{#if shown}
 		<div class="relative">
-			<button
-				type="button"
-				class="block w-full rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-				aria-label="Open the full photo"
-				onclick={() => (viewerOpen = true)}
+			<!-- One track of slides: swipe on a phone, the thumbnails scroll it from sm:. -->
+			<div
+				bind:this={track}
+				class="flex snap-x snap-mandatory [scrollbar-width:none] overflow-x-auto overscroll-x-contain rounded-lg [&::-webkit-scrollbar]:hidden"
+				onscroll={onTrackScroll}
 			>
-				{#key `${shown.id}:${version}`}
-					<ItemPhoto
-						photoId={shown.id}
-						category={item.category}
-						variant="mcp"
-						loading="eager"
-						alt={item.name}
-						version={version || undefined}
-					/>
-				{/key}
-				{#if cutting}
-					<span
-						class="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60"
-						aria-live="polite"
+				{#each item.photos as photo, index (photo.id)}
+					<button
+						type="button"
+						class="relative block w-full shrink-0 snap-center rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+						aria-label={item.photos.length > 1
+							? `Open photo ${index + 1} of ${item.photos.length}`
+							: 'Open the full photo'}
+						onclick={() => {
+							chosenId = photo.id;
+							viewerOpen = true;
+						}}
 					>
-						<Spinner class="size-6" />
-						<span class="sr-only">Removing the background</span>
-					</span>
-				{/if}
-			</button>
+						<span
+							class="flex aspect-3/4 max-h-[60svh] w-full items-center justify-center overflow-hidden rounded-lg border bg-muted lg:max-h-none"
+						>
+							{#key `${photo.id}:${photo.id === shown.id ? version : 0}`}
+								<img
+									src={photoUrl(photo.id, 'mcp') +
+										(photo.id === shown.id && version ? `?v=${version}` : '')}
+									alt={item.name}
+									loading={index === 0 ? 'eager' : 'lazy'}
+									class="size-full object-contain"
+								/>
+							{/key}
+						</span>
+						{#if photo.isPrimary && item.photos.length > 1}
+							{@render primaryBadge('top-2 left-2 size-7')}
+						{/if}
+						{#if cutting && photo.id === shown.id}
+							<span
+								class="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60"
+								aria-live="polite"
+							>
+								<Spinner class="size-6" />
+								<span class="sr-only">Removing the background</span>
+							</span>
+						{/if}
+					</button>
+				{/each}
+			</div>
 			<div class="absolute top-2 right-2">
 				<DropdownMenu.Root>
 					<DropdownMenu.Trigger>
@@ -100,21 +164,23 @@
 							<Button
 								{...props}
 								variant="outline"
-								size="icon"
-								class="bg-background/90 backdrop-blur-sm"
+								class="size-11 bg-background/80 backdrop-blur-sm md:size-9 dark:bg-background/80"
 								aria-label="Photo actions"
 							>
 								<EllipsisIcon />
 							</Button>
 						{/snippet}
 					</DropdownMenu.Trigger>
-					<DropdownMenu.Content align="end">
-						<DropdownMenu.Item
-							disabled={shown.isPrimary}
-							onSelect={() => primaryForm?.requestSubmit()}
-						>
-							<StarIcon />
-							{shown.isPrimary ? 'Primary photo' : 'Make primary'}
+					<DropdownMenu.Content align="end" class="min-w-48">
+						{#if !shown.isPrimary}
+							<DropdownMenu.Item onSelect={() => primaryForm?.requestSubmit()}>
+								<StarIcon />
+								Make primary
+							</DropdownMenu.Item>
+						{/if}
+						<DropdownMenu.Item disabled={uploading} onSelect={() => fileInput?.click()}>
+							<ImagePlusIcon />
+							Add photo
 						</DropdownMenu.Item>
 						{#if canRemoveBackground && !shown.hasCutout}
 							<DropdownMenu.Item disabled={cutting} onSelect={() => cutoutForm?.requestSubmit()}>
@@ -134,53 +200,106 @@
 								</DropdownMenu.Item>
 							{/if}
 						{/if}
+						<DropdownMenu.Separator />
 						<DropdownMenu.Item variant="destructive" onSelect={() => (removeOpen = true)}>
 							<Trash2Icon />
-							Remove
+							Remove photo
 						</DropdownMenu.Item>
 					</DropdownMenu.Content>
 				</DropdownMenu.Root>
 			</div>
-			{#if item.photos.length > 1}
-				<span
-					class="pointer-events-none absolute bottom-2 left-2 rounded-md bg-background/90 px-1.5 py-0.5 text-xs tabular-nums backdrop-blur-sm"
+		</div>
+
+		{#if item.photos.length > 1}
+			<!-- Phone: dots under the swipe track. -->
+			<div class="flex items-center justify-center gap-1.5 sm:hidden" aria-hidden="true">
+				{#each item.photos as photo (photo.id)}
+					<span
+						class={cn(
+							'size-1.5 rounded-full bg-foreground/25 transition-all',
+							photo.id === shown.id && 'w-4 bg-foreground/70'
+						)}
+					></span>
+				{/each}
+			</div>
+			<!-- From sm: a strip of thumbnails, with the add tile at the end. -->
+			<div class="hidden flex-wrap items-start gap-2 sm:flex">
+				{#each item.photos as photo (photo.id)}
+					<button
+						type="button"
+						class={cn(
+							'relative w-16 shrink-0 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+							photo.id === shown.id && 'ring-2 ring-ring ring-offset-2 ring-offset-background'
+						)}
+						aria-label={photo.isPrimary ? 'Show the primary photo' : 'Show this photo'}
+						aria-pressed={photo.id === shown.id}
+						onclick={() => (chosenId = photo.id)}
+					>
+						<ItemPhoto
+							photoId={photo.id}
+							category={item.category}
+							version={photo.id === shown.id ? version || undefined : undefined}
+						/>
+						{#if photo.isPrimary}
+							{@render primaryBadge('top-1 left-1 size-5 [&_svg]:size-3')}
+						{/if}
+					</button>
+				{/each}
+				<button
+					type="button"
+					class="flex aspect-3/4 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed text-muted-foreground transition-colors outline-none hover:border-ring hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+					disabled={uploading}
+					aria-label="Add photo"
+					ondragover={(event) => event.preventDefault()}
+					ondrop={dropFile}
+					onclick={() => fileInput?.click()}
 				>
-					{shownIndex} of {item.photos.length}
-				</span>
-			{/if}
+					{#if uploading}<Spinner />{:else}<ImagePlusIcon class="size-5" />{/if}
+					<span class="text-[0.625rem] leading-none">{uploading ? 'Adding' : 'Add'}</span>
+				</button>
+			</div>
+		{/if}
+
+		<!-- One photo, or a phone: Add photo is a button under the photo. -->
+		<div class={cn('flex justify-center', item.photos.length > 1 && 'sm:hidden')}>
+			<Button
+				variant="outline"
+				class="h-11 px-3 text-sm md:h-9"
+				disabled={uploading}
+				onclick={() => fileInput?.click()}
+			>
+				{#if uploading}<Spinner />{:else}<ImagePlusIcon />{/if}
+				{uploading ? 'Uploading' : 'Add photo'}
+			</Button>
 		</div>
 	{:else}
-		<ItemPhoto photoId={null} category={item.category} />
+		<div
+			role="group"
+			aria-label="No photo yet"
+			class={cn(
+				'flex aspect-3/2 max-h-80 w-full flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed bg-muted/40 p-4 text-center transition-colors lg:aspect-4/3',
+				dragging && 'border-ring bg-accent'
+			)}
+			ondragover={(event) => {
+				event.preventDefault();
+				dragging = true;
+			}}
+			ondragleave={() => (dragging = false)}
+			ondrop={dropFile}
+		>
+			<CategoryIcon category={item.category} class="size-8 text-muted-foreground opacity-70" />
+			<p class="text-sm text-muted-foreground">No photo yet. Drop one here or</p>
+			<Button
+				class="h-11 px-4 text-sm md:h-9"
+				disabled={uploading}
+				onclick={() => fileInput?.click()}
+			>
+				{#if uploading}<Spinner />{:else}<ImagePlusIcon />{/if}
+				{uploading ? 'Uploading' : 'Add photo'}
+			</Button>
+		</div>
 	{/if}
 
-	<div class="flex flex-wrap items-center gap-2">
-		{#each item.photos as photo (photo.id)}
-			<button
-				type="button"
-				class={cn(
-					'w-14 shrink-0 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:w-16',
-					photo.id === shown?.id && 'ring-2 ring-primary'
-				)}
-				aria-label={photo.isPrimary ? 'Show the primary photo' : 'Show this photo'}
-				aria-pressed={photo.id === shown?.id}
-				onclick={() => (chosenId = photo.id)}
-			>
-				<ItemPhoto
-					photoId={photo.id}
-					category={item.category}
-					version={photo.id === shown?.id ? version || undefined : undefined}
-				/>
-			</button>
-		{/each}
-		<Button
-			variant={item.photos.length === 0 ? 'default' : 'outline'}
-			disabled={uploading}
-			onclick={() => fileInput?.click()}
-		>
-			{#if uploading}<Spinner />{:else}<ImagePlusIcon />{/if}
-			{uploading ? 'Uploading' : 'Add photo'}
-		</Button>
-	</div>
 	{#if uploadError}
 		<p role="alert" class="text-sm text-destructive">{uploadError}</p>
 	{/if}
@@ -261,16 +380,33 @@
 		</form>
 
 		<Dialog.Root bind:open={viewerOpen}>
-			<Dialog.Content class="gap-3 p-3 sm:max-w-3xl">
-				<Dialog.Header class="pe-10">
-					<Dialog.Title>{item.name}</Dialog.Title>
+			<!-- Full-bleed and always dark, so the photo is bigger than on the page. -->
+			<Dialog.Content
+				showCloseButton={false}
+				class="dark flex h-svh w-screen max-w-none flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0 sm:max-w-none"
+			>
+				<Dialog.Header
+					class="flex shrink-0 flex-row items-center justify-between gap-2 py-1 ps-4 pe-1"
+				>
+					<Dialog.Title class="truncate text-sm">{item.name}</Dialog.Title>
 					<Dialog.Description class="sr-only">The full photo</Dialog.Description>
+					<Dialog.Close>
+						{#snippet child({ props })}
+							<Button {...props} variant="ghost" class="size-11 md:size-9" aria-label="Close">
+								<XIcon />
+							</Button>
+						{/snippet}
+					</Dialog.Close>
 				</Dialog.Header>
-				<img
-					src={photoUrl(shown.id, 'original')}
-					alt={item.name}
-					class="max-h-[80svh] w-full rounded-lg object-contain"
-				/>
+				<div
+					class="flex min-h-0 flex-1 items-center justify-center px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)]"
+				>
+					<img
+						src={photoUrl(shown.id, 'original')}
+						alt={item.name}
+						class="max-h-full max-w-full rounded-lg object-contain"
+					/>
+				</div>
 			</Dialog.Content>
 		</Dialog.Root>
 
