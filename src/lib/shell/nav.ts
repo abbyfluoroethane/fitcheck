@@ -19,6 +19,18 @@ export interface PageMeta {
 	crumbs: Crumb[];
 }
 
+/**
+ * The crumb that the back link of the header goes to on a phone: the nearest crumb with an
+ * address before the last one. Null on a top-level screen.
+ */
+export function backCrumb(crumbs: readonly Crumb[]): (Crumb & { href: string }) | null {
+	for (let i = crumbs.length - 2; i >= 0; i--) {
+		const crumb = crumbs[i];
+		if (crumb.href) return { label: crumb.label, href: crumb.href };
+	}
+	return null;
+}
+
 export const HOME_PATH = '/';
 export const ADD_PATH = '/add';
 export const SETTINGS_PATH = '/settings';

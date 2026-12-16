@@ -16,6 +16,7 @@
 	import { tokenState, type SettingInfo } from '../../setup/settings';
 	import CopyField from './copy-field.svelte';
 	import EnvValue from './env-value.svelte';
+	import { TOUCH } from './look';
 
 	let {
 		token,
@@ -52,12 +53,10 @@
 	<div class="flex flex-col gap-4">
 		<Field.Field orientation="horizontal" class="items-start justify-between">
 			<Field.Content>
-				<Field.Title>Static token</Field.Title>
+				<Field.Title class="text-sm">Static token</Field.Title>
 				<Field.Description>{tokenState(token)}</Field.Description>
 			</Field.Content>
-			<Badge variant={token.saved ? 'default' : 'outline'} class="w-auto!">
-				{token.saved ? 'Saved' : 'None'}
-			</Badge>
+			{#if token.saved}<Badge variant="secondary" class="w-auto!">Saved</Badge>{/if}
 		</Field.Field>
 
 		{#if mine?.newToken}
@@ -78,7 +77,7 @@
 
 		<div class="flex flex-wrap gap-2">
 			<form method="POST" action="{actionPrefix}generateMcpToken" use:enhance={submit('make')}>
-				<Button type="submit" variant="outline" disabled={pending !== null}>
+				<Button type="submit" variant="outline" class={TOUCH} disabled={pending !== null}>
 					{#if pending === 'make'}<Spinner data-icon="inline-start" />{/if}
 					{token.saved ? 'Make a new token' : 'Make a token'}
 				</Button>
@@ -93,7 +92,13 @@
 					<AlertDialog.Root bind:open={confirmOpen}>
 						<AlertDialog.Trigger>
 							{#snippet child({ props })}
-								<Button {...props} variant="ghost" disabled={pending !== null}>
+								<Button
+									{...props}
+									type="button"
+									variant="ghost"
+									class={TOUCH}
+									disabled={pending !== null}
+								>
 									{#if pending === 'remove'}<Spinner data-icon="inline-start" />{/if}
 									Remove
 								</Button>

@@ -59,8 +59,8 @@
 		send();
 	}}
 >
-	<InputGroup.Root>
-		<InputGroup.Addon>
+	<InputGroup.Root class="h-11 md:h-9">
+		<InputGroup.Addon class="ps-3">
 			<SearchIcon />
 		</InputGroup.Addon>
 		<InputGroup.Input
@@ -70,13 +70,18 @@
 			aria-label="Search the closet"
 			autocomplete="off"
 			enterkeyhint="search"
-			class="[&::-webkit-search-cancel-button]:hidden"
+			class="h-full text-base md:text-sm [&::-webkit-search-cancel-button]:hidden"
 			bind:value
 			{oninput}
 		/>
 		{#if value}
 			<InputGroup.Addon align="inline-end">
-				<InputGroup.Button size="icon-xs" aria-label="Clear search" onclick={clear}>
+				<InputGroup.Button
+					size="icon-sm"
+					class="size-9 md:size-7"
+					aria-label="Clear search"
+					onclick={clear}
+				>
 					<XIcon />
 				</InputGroup.Button>
 			</InputGroup.Addon>

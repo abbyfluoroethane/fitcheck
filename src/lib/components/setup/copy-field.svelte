@@ -5,6 +5,7 @@
 	import { toast } from 'svelte-sonner';
 	import * as Field from '../ui/field';
 	import * as InputGroup from '../ui/input-group';
+	import { copiedMessage, inSentence } from '../../setup/copy';
 
 	let { label, value, description }: { label: string; value: string; description?: string } =
 		$props();
@@ -16,7 +17,7 @@
 		try {
 			await navigator.clipboard.writeText(value);
 			copied = true;
-			toast.success(`Copied the ${label.toLowerCase()}`);
+			toast.success(copiedMessage(label));
 			setTimeout(() => (copied = false), 2000);
 		} catch {
 			toast.error('Could not copy. Select the text and copy it by hand');
@@ -25,8 +26,8 @@
 </script>
 
 <Field.Field>
-	<Field.Label for={id}>{label}</Field.Label>
-	<InputGroup.Root>
+	<Field.Label for={id} class="text-sm">{label}</Field.Label>
+	<InputGroup.Root class="h-11 md:h-9">
 		<InputGroup.Input
 			{id}
 			{value}
@@ -36,7 +37,12 @@
 			onfocus={(event: FocusEvent) => (event.currentTarget as HTMLInputElement).select()}
 		/>
 		<InputGroup.Addon align="inline-end">
-			<InputGroup.Button size="icon-xs" aria-label="Copy the {label.toLowerCase()}" onclick={copy}>
+			<InputGroup.Button
+				size="icon-sm"
+				class="size-9 md:size-7"
+				aria-label="Copy the {inSentence(label)}"
+				onclick={copy}
+			>
 				{#if copied}<CheckIcon />{:else}<CopyIcon />{/if}
 			</InputGroup.Button>
 		</InputGroup.Addon>

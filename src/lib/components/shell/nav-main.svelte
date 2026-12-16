@@ -26,6 +26,10 @@
 	} = $props();
 
 	let closetOpen = $state(true);
+
+	// A row is 40 px on a phone (the sheet) and 32 px from md:. Text is text-sm.
+	const ROW = 'h-10 text-sm md:h-8 data-active:font-semibold';
+	const SUB_ROW = 'h-10 text-sm md:h-7 data-active:font-semibold';
 </script>
 
 <Sidebar.Group>
@@ -35,7 +39,7 @@
 				<Sidebar.MenuButton
 					tooltipContent="Add item"
 					isActive={active === 'add'}
-					class="bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground data-active:bg-primary data-active:text-primary-foreground"
+					class="{ROW} bg-primary font-medium text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground active:bg-primary/90 active:text-primary-foreground data-active:bg-primary data-active:text-primary-foreground"
 				>
 					{#snippet child({ props })}
 						<a href={addUrlFor(page.url)} {...props}>
@@ -50,10 +54,9 @@
 </Sidebar.Group>
 
 <Sidebar.Group>
-	<Sidebar.GroupLabel>Wardrobe</Sidebar.GroupLabel>
 	<Sidebar.Menu>
 		<Sidebar.MenuItem>
-			<Sidebar.MenuButton tooltipContent="Overview" isActive={active === 'overview'}>
+			<Sidebar.MenuButton tooltipContent="Overview" isActive={active === 'overview'} class={ROW}>
 				{#snippet child({ props })}
 					<a href="/" {...props}>
 						<LayoutDashboardIcon />
@@ -69,6 +72,7 @@
 					<Sidebar.MenuButton
 						tooltipContent="Closet"
 						isActive={active === 'closet' && activeCategory === null}
+						class={ROW}
 					>
 						{#snippet child({ props })}
 							<a href="/closet" {...props}>
@@ -79,7 +83,10 @@
 					</Sidebar.MenuButton>
 					<Collapsible.Trigger>
 						{#snippet child({ props })}
-							<Sidebar.MenuAction {...props}>
+							<Sidebar.MenuAction
+								class="max-md:top-0! max-md:right-0 max-md:size-10 max-md:w-10"
+								{...props}
+							>
 								<ChevronRightIcon
 									class="transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
 								/>
@@ -93,6 +100,7 @@
 								<Sidebar.MenuSubItem>
 									<Sidebar.MenuSubButton
 										isActive={active === 'closet' && activeCategory === item.category}
+										class={SUB_ROW}
 									>
 										{#snippet child({ props })}
 											<a href={item.href} {...props}>
@@ -112,7 +120,7 @@
 		</Collapsible.Root>
 
 		<Sidebar.MenuItem>
-			<Sidebar.MenuButton tooltipContent="Settings" isActive={active === 'settings'}>
+			<Sidebar.MenuButton tooltipContent="Settings" isActive={active === 'settings'} class={ROW}>
 				{#snippet child({ props })}
 					<a href="/settings" {...props}>
 						<SettingsIcon />

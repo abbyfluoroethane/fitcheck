@@ -83,6 +83,7 @@ File names of components are kebab-case, like the shadcn-svelte files.
 - Sidebar entries: Add item (primary), Overview, Closet with the eight categories and their counts, Settings. The footer has the theme menu and the owner with a menu (settings, sign out).
 - On a wide screen the sidebar collapses to icons: the trigger, the rail, or Ctrl+B / Cmd+B. The `sidebar_state` cookie keeps the state, and `(app)/+layout.server.ts` reads it for the first paint.
 - Under 768 px the sidebar is a Sheet that the `Sidebar.Trigger` opens. It closes after a navigation. There is no bottom tab bar (decided again in package G). The header also shows an Add button on a phone.
+- The shell has a "Skip to content" link to `#content`, and `NavProgress` (a thin bar while a navigation takes more than 150 ms). Error screens use `shell/error-message.svelte`.
 - The counts come from `ItemService.listSections()` in `(app)/+layout.server.ts`. The load depends on `app:counts`. A form action reloads it. After a change with no form action, call `invalidate('app:counts')`.
 
 ### What a screen gives the shell
@@ -117,48 +118,49 @@ Links are plain `href` values from these helpers. fitcheck has no base path, so 
 
 Import them from `#lib/components/shared/index.ts`. A builder does not change them in silence. If a change is necessary, make it and describe it first in the report.
 
-| Component          | Props                                                                           | Use                                                                     |
-| ------------------ | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `Page`             | `width?: 'full' \| 'narrow'`, `class?`, children                                | The body of every screen in the shell. `narrow` is one column, 42 rem   |
-| `PageHeader`       | `title`, `description?`, `actions?` (snippet), `class?`                         | The `h1` of a screen with its buttons                                   |
-| `SectionHeading`   | `title`, `count?`, `action?` (snippet), `class?`                                | The `h2` of a part of a screen                                          |
-| `ItemGrid`         | `class?`, children                                                              | The dense grid: 3 columns on a phone, more with more room               |
-| `ItemCard`         | `item: Item`, `showSection?`, `showStatus?: 'attention' \| 'always' \| 'never'` | One item in a grid: 3:4 photo, name, section, badge. A link to the item |
-| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `variant?`, `loading?`, `class?`                | One photo in a 3:4 `AspectRatio`, or the placeholder                    |
-| `PhotoPlaceholder` | `category?`, `class?`                                                           | Fills a box when there is no photo                                      |
-| `CategoryIcon`     | `category`, `class?`                                                            | The icon of a category                                                  |
-| `StatusBadge`      | `status`, `class?`                                                              | The status as a `Badge`                                                 |
-| `StatusToggle`     | `bind:value`, `name?`, `onValueChange?`, `disabled?`, `size?`, `class?`         | The status quick switch. With `name` it posts in a form                 |
-| `CenteredPage`     | `width?: 'sm' \| 'lg'`, `class?`, children                                      | A screen with no sidebar: login, setup, errors                          |
-| `Brand`            | `class?`                                                                        | The app mark                                                            |
+| Component          | Props                                                                           | Use                                                                   |
+| ------------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Page`             | `width?: 'full' \| 'narrow'`, `class?`, children                                | The body of every screen in the shell. `narrow` is one column, 42 rem |
+| `PageHeader`       | `title`, `description?`, `actions?` (snippet), `class?`                         | The `h1` of a screen with its buttons                                 |
+| `SectionHeading`   | `title`, `count?`, `action?` (snippet), `class?`                                | The `h2` of a part of a screen                                        |
+| `ItemGrid`         | `class?`, children                                                              | The grid: 2 columns on a phone, then columns of 10 rem                |
+| `ItemCard`         | `item: Item`, `showSection?`, `showStatus?: 'attention' \| 'always' \| 'never'` | One item in a grid: 3:4 photo, name, one plain meta line. A link      |
+| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `variant?`, `loading?`, `class?`                | One photo in a 3:4 `AspectRatio`, or the placeholder                  |
+| `PhotoPlaceholder` | `category?`, `class?`                                                           | Fills a box when there is no photo                                    |
+| `CategoryIcon`     | `category`, `class?`                                                            | The icon of a category                                                |
+| `StatusBadge`      | `status`, `onPhoto?`, `class?`                                                  | The status as a `Badge`. `onPhoto` gives it a solid background        |
+| `StatusToggle`     | `bind:value`, `name?`, `onValueChange?`, `disabled?`, `size?`, `class?`         | The status quick switch. With `name` it posts in a form               |
+| `CenteredPage`     | `width?: 'sm' \| 'lg'`, `class?`, children                                      | A screen with no sidebar: login, setup, errors                        |
+| `Brand`            | `wordmark?`, `size?: 'md' \| 'lg'`, `class?`                                    | The hanger mark on a lilac tile, with the lowercase wordmark          |
 
 Status looks are in `src/lib/shared/status.ts`: love is `default`, OK is `secondary`, rarely worn is `outline`, donate is `destructive`.
 
 ## Which component for which job
 
-| Job                                   | Component                                                                         |
-| ------------------------------------- | --------------------------------------------------------------------------------- |
-| An action                             | `Button`. One `default` button per screen. Others are `outline` or `ghost`        |
-| A link that looks like a button       | `Button` with `href`                                                              |
-| A form field                          | `Field.Field` with `Field.Label`, the control, `Field.Description`, `Field.Error` |
-| A group of fields                     | `Field.Group`. With a legend: `Field.Set` and `Field.Legend`                      |
-| Text input                            | `Input`, `Textarea`. With an icon or a button inside: `InputGroup`                |
-| One of a few choices, all in view     | `ToggleGroup` (`type="single"`) or `RadioGroup`                                   |
-| One of many choices                   | `NativeSelect` on a phone-first form. `Select` when the list needs more than text |
-| Pick or type a value (section, color) | `Popover` with `Command` (the combobox pattern)                                   |
-| On or off                             | `Switch` for a setting that applies at once. `Checkbox` in a form                 |
-| A box of related content              | `Card`                                                                            |
-| A row in a list                       | `Item` (`Item.Root`, `Item.Media`, `Item.Content`, `Item.Actions`)                |
-| Nothing to show                       | `Empty` with one action                                                           |
-| A tag, a status, a count              | `Badge`                                                                           |
-| A message in the page                 | `Alert`. `variant="destructive"` for an error                                     |
-| The result of an action               | `toast` from `svelte-sonner`                                                      |
-| Confirm a change that loses data      | `AlertDialog`                                                                     |
-| A task over the page                  | `Dialog` on a wide screen, `Drawer` on a phone (filters, photo actions)           |
-| A menu of actions                     | `DropdownMenu`                                                                    |
-| Loading                               | `Skeleton` for content, `Spinner` in a button                                     |
-| Steps                                 | A row of numbered steps in the setup package, with `Progress` on a phone          |
-| A photo frame                         | `ItemPhoto`, or `AspectRatio` with `ratio={3 / 4}`                                |
+| Job                                   | Component                                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| An action                             | `Button`. One `default` button per screen. Others are `outline` or `ghost`            |
+| A link that looks like a button       | `Button` with `href`                                                                  |
+| A form field                          | `Field.Field` with `Field.Label`, the control, `Field.Description`, `Field.Error`     |
+| A group of fields                     | `Field.Group`. With a legend: `Field.Set` and `Field.Legend`                          |
+| Text input                            | `Input`, `Textarea`. With an icon or a button inside: `InputGroup`                    |
+| One of a few choices, all in view     | `ToggleGroup` (`type="single"`) or `RadioGroup`                                       |
+| One of many choices                   | `NativeSelect` on a phone-first form. `Select` when the list needs more than text     |
+| Pick or type a value (section, color) | `Popover` with `Command` (the combobox pattern)                                       |
+| A setting with an editor              | A tappable `Item` row with a chevron that opens a `Dialog` (wide) or `Drawer` (phone) |
+| On or off                             | `Switch` for a setting that applies at once. `Checkbox` in a form                     |
+| A box of related content              | `Card`                                                                                |
+| A row in a list                       | `Item` (`Item.Root`, `Item.Media`, `Item.Content`, `Item.Actions`)                    |
+| Nothing to show                       | `Empty` with one action                                                               |
+| A tag, a status, a count              | `Badge`                                                                               |
+| A message in the page                 | `Alert`. `variant="destructive"` for an error                                         |
+| The result of an action               | `toast` from `svelte-sonner`                                                          |
+| Confirm a change that loses data      | `AlertDialog`                                                                         |
+| A task over the page                  | `Dialog` on a wide screen, `Drawer` on a phone (filters, photo actions)               |
+| A menu of actions                     | `DropdownMenu`                                                                        |
+| Loading                               | `Skeleton` for content, `Spinner` in a button                                         |
+| Steps                                 | A row of numbered steps in the setup package, with `Progress` on a phone              |
+| A photo frame                         | `ItemPhoto`, or `AspectRatio` with `ratio={3 / 4}`                                    |
 
 ## Rules
 

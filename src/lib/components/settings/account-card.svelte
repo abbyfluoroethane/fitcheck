@@ -3,40 +3,31 @@
 	import LogOutIcon from '@lucide/svelte/icons/log-out';
 	import * as Avatar from '../ui/avatar';
 	import { Button } from '../ui/button';
-	import * as Card from '../ui/card';
-	import * as Item from '../ui/item';
+	import { TOUCH } from '../setup/look';
 	import type { SessionUser } from '../../server/auth';
 	import { initials } from '../../shell/nav';
+	import SettingsSection from './settings-section.svelte';
 
 	let { user, isAdmin }: { user: SessionUser | null; isAdmin: boolean } = $props();
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title>Account</Card.Title>
-		<Card.Description>
-			{isAdmin ? 'You are an admin of this fitcheck.' : 'You see only your own closet.'}
-		</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<Item.Root variant="outline" size="sm" class="flex-nowrap">
-			<Item.Media>
-				<Avatar.Root class="size-9 rounded-lg">
-					<Avatar.Fallback class="rounded-lg">{initials(user?.name ?? '')}</Avatar.Fallback>
-				</Avatar.Root>
-			</Item.Media>
-			<Item.Content class="min-w-0">
-				<Item.Title>{user?.name ?? 'Not signed in'}</Item.Title>
-				{#if user?.email}<Item.Description class="truncate">{user.email}</Item.Description>{/if}
-			</Item.Content>
-			<Item.Actions>
-				<form method="POST" action="/auth/logout">
-					<Button type="submit" variant="outline" size="sm">
-						<LogOutIcon data-icon="inline-start" aria-hidden="true" />
-						Sign out
-					</Button>
-				</form>
-			</Item.Actions>
-		</Item.Root>
-	</Card.Content>
-</Card.Root>
+<SettingsSection title="Account">
+	<div class="flex items-center gap-3">
+		<Avatar.Root class="size-11 md:size-10">
+			<Avatar.Fallback class="text-sm">{initials(user?.name ?? '')}</Avatar.Fallback>
+		</Avatar.Root>
+		<div class="flex min-w-0 flex-1 flex-col">
+			<p class="truncate font-medium">{user?.name ?? 'Not signed in'}</p>
+			<p class="truncate text-xs text-muted-foreground">
+				{#if user?.email}{user.email} ·
+				{/if}{isAdmin ? 'Admin' : 'Your own closet only'}
+			</p>
+		</div>
+		<form method="POST" action="/auth/logout">
+			<Button type="submit" variant="outline" class={TOUCH}>
+				<LogOutIcon data-icon="inline-start" aria-hidden="true" />
+				Sign out
+			</Button>
+		</form>
+	</div>
+</SettingsSection>

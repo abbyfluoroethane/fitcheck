@@ -1,29 +1,40 @@
 <script lang="ts">
-	// One group of items that need attention: its title, its count, a few cards and a link to
-	// all of them.
+	// One kind of item that needs a look, as one row: a small stack of thumbnails, a short
+	// sentence with the count ("10 items have no photo") and a link to those items in the closet.
+	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import type { AttentionGroup } from '../../overview/load';
-	import { Button } from '../ui/button';
-	import ItemCard from '../shared/item-card.svelte';
-	import ItemGrid from '../shared/item-grid.svelte';
+	import { photoUrl } from '../../shared/types';
+	import * as Item from '../ui/item';
+	import CategoryIcon from '../shared/category-icon.svelte';
 
 	let { group }: { group: AttentionGroup } = $props();
 </script>
 
-<div class="grid gap-3">
-	<div class="flex items-center justify-between gap-3">
-		<h3 class="text-sm text-muted-foreground">
-			{group.title}
-			<span class="ms-1 tabular-nums">{group.count}</span>
-		</h3>
-		{#if group.count > group.items.length}
-			<Button variant="link" size="sm" class="h-auto p-0" href={group.href}>
-				View all {group.count}
-			</Button>
-		{/if}
-	</div>
-	<ItemGrid>
-		{#each group.items as item (item.id)}
-			<ItemCard {item} showStatus={group.key === 'no-photo' ? 'attention' : 'never'} />
-		{/each}
-	</ItemGrid>
-</div>
+<Item.Root variant="outline" class="min-h-14 flex-nowrap">
+	{#snippet child({ props })}
+		<a href={group.href} {...props}>
+			<Item.Media class="flex shrink-0 -space-x-3" aria-hidden="true">
+				{#each group.items as item (item.id)}
+					<span
+						class="flex size-10 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground ring-2 ring-background"
+					>
+						{#if item.primaryPhotoId}
+							<img
+								src={photoUrl(item.primaryPhotoId, 'thumb')}
+								alt=""
+								loading="lazy"
+								class="size-full object-cover"
+							/>
+						{:else}
+							<CategoryIcon category={item.category} class="size-4" />
+						{/if}
+					</span>
+				{/each}
+			</Item.Media>
+			<Item.Content class="min-w-0">
+				<Item.Title class="text-sm">{group.title}</Item.Title>
+			</Item.Content>
+			<ChevronRightIcon class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+		</a>
+	{/snippet}
+</Item.Root>

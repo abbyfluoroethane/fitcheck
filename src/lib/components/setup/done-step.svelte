@@ -12,6 +12,7 @@
 	import type { SetupFormResult } from '../../setup/form';
 	import { actionUrl, stepUrl } from '../../setup/steps';
 	import StepHeader from './step-header.svelte';
+	import { TOUCH } from './look';
 
 	let { complete, result }: { complete: boolean; result: SetupFormResult | null } = $props();
 
@@ -19,11 +20,15 @@
 	let pending = $state(false);
 </script>
 
-<Card.Root>
+<Card.Root class="text-sm md:[--card-spacing:--spacing(6)]">
 	{#if complete}
-		<Card.Header>
-			<Card.Title class="text-lg">fitcheck is set up</Card.Title>
-			<Card.Description>You can change each setting later in Settings.</Card.Description>
+		<Card.Header class="gap-1.5">
+			<h1 class="font-heading text-3xl font-semibold tracking-tight text-balance">
+				fitcheck is set up
+			</h1>
+			<Card.Description class="text-sm">
+				You can change each setting later in Settings.
+			</Card.Description>
 		</Card.Header>
 		<Card.Content>
 			<Alert.Root>
@@ -35,8 +40,8 @@
 			</Alert.Root>
 		</Card.Content>
 		<Card.Footer class="flex-wrap justify-between gap-2 border-t">
-			<Button variant="outline" href={SETTINGS_PATH}>Open settings</Button>
-			<Button href={ADD_PATH}>
+			<Button variant="outline" href={SETTINGS_PATH} class={TOUCH}>Open settings</Button>
+			<Button href={ADD_PATH} class={TOUCH}>
 				<PlusIcon data-icon="inline-start" aria-hidden="true" />
 				Add your first item
 			</Button>
@@ -69,11 +74,11 @@
 				{/if}
 			</Card.Content>
 			<Card.Footer class="justify-between gap-2 border-t">
-				<Button variant="outline" href={stepUrl('connector')}>
+				<Button variant="outline" href={stepUrl('connector')} class={TOUCH}>
 					<ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
 					Back
 				</Button>
-				<Button type="submit" disabled={pending}>
+				<Button type="submit" disabled={pending} class={TOUCH}>
 					{#if pending}<Spinner data-icon="inline-start" />{/if}
 					Finish setup
 				</Button>

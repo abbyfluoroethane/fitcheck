@@ -14,6 +14,7 @@
 	import EnvValue from './env-value.svelte';
 	import StepFooter from './step-footer.svelte';
 	import StepHeader from './step-header.svelte';
+	import { FIELD, TOUCH } from './look';
 
 	let { setting, result }: { setting: SettingInfo; result: SetupFormResult | null } = $props();
 
@@ -25,7 +26,7 @@
 	let pending = $state<'test' | 'save' | null>(null);
 </script>
 
-<Card.Root>
+<Card.Root class="text-sm md:[--card-spacing:--spacing(6)]">
 	<StepHeader step="issuer" />
 	<form
 		method="POST"
@@ -51,7 +52,7 @@
 				{/if}
 			{:else}
 				<Field.Field data-invalid={failed ? true : undefined}>
-					<Field.Label for={id}>Issuer URL</Field.Label>
+					<Field.Label for={id} class="text-sm">Issuer URL</Field.Label>
 					<Input
 						{id}
 						name="issuer"
@@ -61,6 +62,7 @@
 						autocapitalize="off"
 						spellcheck="false"
 						placeholder="https://id.example.com"
+						class={FIELD}
 						value={result?.values?.issuer ?? setting.value ?? ''}
 						aria-invalid={failed ? true : undefined}
 						required
@@ -78,6 +80,7 @@
 				<Button
 					type="submit"
 					variant="outline"
+					class={TOUCH}
 					formaction={testAction}
 					formnovalidate
 					disabled={pending !== null}

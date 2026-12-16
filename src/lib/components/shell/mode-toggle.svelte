@@ -23,7 +23,7 @@
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<Sidebar.MenuButton tooltipContent="Theme" {...props}>
+					<Sidebar.MenuButton tooltipContent="Theme" class="h-10 text-sm md:h-8" {...props}>
 						<SunIcon class="dark:hidden" />
 						<MoonIcon class="hidden dark:block" />
 						<span>Theme</span>

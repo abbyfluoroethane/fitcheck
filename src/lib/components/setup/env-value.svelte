@@ -18,8 +18,8 @@
 
 <Field.Field>
 	<div class="flex items-center justify-between gap-2">
-		<Field.Title>{label}</Field.Title>
-		<Badge variant="secondary">Set by env var</Badge>
+		<Field.Title class="text-sm">{label}</Field.Title>
+		<Badge variant="secondary">From env var</Badge>
 	</div>
 	{#if value}
 		<p class="rounded-md border bg-muted/50 px-2.5 py-2 font-mono text-xs break-all">{value}</p>

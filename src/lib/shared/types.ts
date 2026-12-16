@@ -291,7 +291,9 @@ export const tagNameSchema = trimmed.toLowerCase().min(1).max(40);
 export const itemCreateSchema = z.object({
 	category: categorySchema,
 	section: trimmed.min(1).max(80),
-	name: trimmed.min(1, 'Enter a name for this item.').max(200, 'Keep the name under 200 characters'),
+	name: trimmed
+		.min(1, 'Enter a name for this item.')
+		.max(200, 'Keep the name under 200 characters'),
 	brand: optionalText(120),
 	model: optionalText(120),
 	color: mainColor.default(''),

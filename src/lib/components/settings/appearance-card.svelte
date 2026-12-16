@@ -4,8 +4,10 @@
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
-	import * as Card from '../ui/card';
+	import { SELECTED } from '../shared';
 	import * as ToggleGroup from '../ui/toggle-group';
+	import { cn } from '../../utils';
+	import SettingsSection from './settings-section.svelte';
 
 	const MODES = [
 		{ value: 'light', label: 'Light', icon: SunIcon },
@@ -13,32 +15,30 @@
 		{ value: 'system', label: 'System', icon: MonitorIcon }
 	] as const;
 
+	// A click on the selected segment gives ''. The theme stays.
 	function pick(value: string) {
 		if (value === 'light' || value === 'dark') setMode(value);
 		else if (value === 'system') resetMode();
 	}
 </script>
 
-<Card.Root>
-	<Card.Header>
-		<Card.Title>Appearance</Card.Title>
-		<Card.Description>Pick a theme, or follow the setting of this device.</Card.Description>
-	</Card.Header>
-	<Card.Content>
-		<ToggleGroup.Root
-			type="single"
-			variant="outline"
-			value={userPrefersMode.current}
-			onValueChange={pick}
-			aria-label="Theme"
-			class="w-full sm:w-fit"
-		>
-			{#each MODES as mode (mode.value)}
-				<ToggleGroup.Item value={mode.value} class="flex-1 sm:flex-none sm:px-4">
-					<mode.icon data-icon="inline-start" aria-hidden="true" />
-					{mode.label}
-				</ToggleGroup.Item>
-			{/each}
-		</ToggleGroup.Root>
-	</Card.Content>
-</Card.Root>
+<SettingsSection title="Appearance" description="System follows the setting of this device.">
+	<ToggleGroup.Root
+		type="single"
+		variant="outline"
+		value={userPrefersMode.current}
+		onValueChange={pick}
+		aria-label="Theme"
+		class="w-full md:max-w-md"
+	>
+		{#each MODES as mode (mode.value)}
+			<ToggleGroup.Item
+				value={mode.value}
+				class={cn('h-11 flex-1 gap-1.5 text-sm md:h-9', SELECTED)}
+			>
+				<mode.icon aria-hidden="true" />
+				{mode.label}
+			</ToggleGroup.Item>
+		{/each}
+	</ToggleGroup.Root>
+</SettingsSection>

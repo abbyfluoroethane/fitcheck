@@ -1,7 +1,8 @@
 <script lang="ts">
 	// The style of an item: fit, cut, rise, length and the rest. It shows only the fields that the
-	// category and section offer (styleFieldsFor). A short list is chips: tap the chosen one again
-	// to clear it. A long list is a dropdown. A number is inches, checked when the field loses
+	// category and section offer (styleFieldsFor). Each list field has one control in every
+	// category (LIST_CONTROLS): an equal-width segmented row for 2 to 4 options, wrapping chips
+	// for 5 to 8, a dropdown for a long list. Tap the chosen segment or chip again to clear it. A number is inches, checked when the field loses
 	// focus. Shorts have an "Inches | Length" switch. Posts each field that it shows by its name,
 	// '' when not set. The add and edit forms use it. The add-variant dialog shows only fit.
 	import { onMount } from 'svelte';
@@ -25,6 +26,16 @@
 		type StyleStart,
 		type StyleState
 	} from '../../item-form/style-picker';
+	import {
+		CHIP,
+		CHIP_ROW,
+		FIELD,
+		INVALID_LABEL,
+		SEGMENT,
+		TOUCH_CONTROLS,
+		segmentRow
+	} from '../../item-form/look';
+	import { cn } from '../../utils';
 	import * as Field from '../ui/field';
 	import * as InputGroup from '../ui/input-group';
 	import * as NativeSelect from '../ui/native-select';
@@ -107,24 +118,21 @@
 	}
 
 	const errorOf = (field: StyleField) => numberErrors[field] ?? issues[field];
-
-	/** A chosen chip is filled, like the size chips. */
-	const ON =
-		'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground';
 </script>
 
 {#snippet modeSwitch()}
 	<ToggleGroup.Root
 		type="single"
 		variant="outline"
-		size="sm"
+		spacing={1}
 		aria-label="Length as"
+		class={segmentRow(2)}
 		value={mode}
 		onValueChange={chooseMode}
 		{disabled}
 	>
-		<ToggleGroup.Item value="inches" class="px-3">Inches</ToggleGroup.Item>
-		<ToggleGroup.Item value="length" class="px-3">Length</ToggleGroup.Item>
+		<ToggleGroup.Item value="inches" class={SEGMENT}>Inches</ToggleGroup.Item>
+		<ToggleGroup.Item value="length" class={SEGMENT}>Length</ToggleGroup.Item>
 	</ToggleGroup.Root>
 {/snippet}
 
@@ -132,7 +140,7 @@
 	{@const value = values[spec.field]}
 	{@const error = errorOf(spec.field)}
 	{#if spec.kind === 'number'}
-		<InputGroup.Root class="w-32" data-disabled={disabled ? true : undefined}>
+		<InputGroup.Root class="w-32!" data-disabled={disabled ? true : undefined}>
 			<InputGroup.Input
 				id={id(spec.field)}
 				inputmode="decimal"
@@ -165,18 +173,20 @@
 			{/each}
 		</NativeSelect.Root>
 	{:else}
+		{@const options = optionsWith(spec, value)}
+		{@const segmented = listControl(spec) === 'segmented'}
 		<ToggleGroup.Root
 			type="single"
 			variant="outline"
-			spacing={2}
+			spacing={1}
 			aria-labelledby={id(`${spec.field}-label`)}
-			class="flex flex-wrap justify-start"
+			class={segmented ? segmentRow(options.length) : CHIP_ROW}
 			{value}
 			onValueChange={(next: string) => chooseList(spec.field, next)}
 			{disabled}
 		>
-			{#each optionsWith(spec, value) as option (option.value)}
-				<ToggleGroup.Item value={option.value} class="h-9 px-3 {ON}">
+			{#each options as option (option.value)}
+				<ToggleGroup.Item value={option.value} class={segmented ? SEGMENT : CHIP}>
 					{option.label}
 				</ToggleGroup.Item>
 			{/each}
@@ -186,18 +196,16 @@
 
 {#each shown as spec (spec.field)}
 	{@const error = errorOf(spec.field)}
-	{@const chips = spec.kind === 'list' && listControl(spec) === 'chips'}
+	{@const toggles = spec.kind === 'list' && listControl(spec) !== 'select'}
 	{@const withSwitch =
 		(spec.field === 'length' || spec.field === 'inseam') && showsShortsSwitch(specs, values)}
-	<Field.Field data-invalid={error ? true : undefined}>
-		<div class="flex items-center justify-between gap-3">
-			{#if chips}
-				<Field.Label id={id(`${spec.field}-label`)}>{spec.label}</Field.Label>
-			{:else}
-				<Field.Label for={id(spec.field)}>{spec.label}</Field.Label>
-			{/if}
-			{#if withSwitch}{@render modeSwitch()}{/if}
-		</div>
+	<Field.Field data-invalid={error ? true : undefined} class={cn(FIELD, TOUCH_CONTROLS)}>
+		{#if toggles}
+			<Field.Label id={id(`${spec.field}-label`)} class={INVALID_LABEL}>{spec.label}</Field.Label>
+		{:else}
+			<Field.Label for={id(spec.field)} class={INVALID_LABEL}>{spec.label}</Field.Label>
+		{/if}
+		{#if withSwitch}{@render modeSwitch()}{/if}
 		{@render control(spec)}
 		{#if error}<Field.Error>{error}</Field.Error>{/if}
 	</Field.Field>

@@ -12,6 +12,7 @@
 	import { actionUrl } from '../../setup/steps';
 	import StepFooter from './step-footer.svelte';
 	import StepHeader from './step-header.svelte';
+	import { TOUCH } from './look';
 
 	interface Props {
 		owner: SessionUser | null;
@@ -25,7 +26,7 @@
 	const error = $derived(result?.step === 'owner' ? result.error : undefined);
 </script>
 
-<Card.Root>
+<Card.Root class="text-sm md:[--card-spacing:--spacing(6)]">
 	<StepHeader step="owner" />
 	<Card.Content class="flex flex-col gap-4">
 		<p class="text-sm">
@@ -64,7 +65,7 @@
 		{#if loginReady}
 			<!-- A plain form: the action sends the browser on to Pocket ID. -->
 			<form method="POST" action={actionUrl('owner', 'signIn')}>
-				<Button type="submit" variant={owner ? 'outline' : 'default'} size="lg" class="w-full">
+				<Button type="submit" variant={owner ? 'outline' : 'default'} class="w-full {TOUCH}">
 					<LogInIcon data-icon="inline-start" aria-hidden="true" />
 					{owner ? 'Sign in again' : 'Sign in with Pocket ID'}
 				</Button>

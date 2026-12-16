@@ -36,7 +36,14 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 	]);
 	const joinTargets = sameSection
 		.filter((group) => group.groupId !== item.groupId)
-		.map((group) => ({ id: group.variants[0].id, name: group.name, section: group.section }));
+		.map((group) => ({
+			id: group.variants[0].id,
+			name: group.name,
+			brand: group.brand,
+			section: group.section,
+			photoId: group.variants.find((variant) => variant.primaryPhotoId)?.primaryPhotoId ?? null,
+			count: group.variants.length
+		}));
 	const meta: PageMeta = {
 		title: item.name,
 		crumbs: [

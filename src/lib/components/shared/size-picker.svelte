@@ -33,6 +33,16 @@
 		switchSystem,
 		type PickerState
 	} from '../../item-form/size-picker';
+	import {
+		CHIP,
+		CHIP_ROW,
+		FIELD,
+		INVALID_LABEL,
+		SEGMENT,
+		TOUCH_CONTROLS,
+		segmentRow
+	} from '../../item-form/look';
+	import { cn } from '../../utils';
 	import * as Field from '../ui/field';
 	import { Input } from '../ui/input';
 	import * as NativeSelect from '../ui/native-select';
@@ -109,10 +119,6 @@
 		if (next !== 'other') localStorage.setItem(rememberKey(category), next);
 	}
 
-	/** A chosen chip is filled, like the category chips of quick add. */
-	const ON =
-		'data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90 data-[state=on]:hover:text-primary-foreground';
-
 	const set = (patch: Partial<PickerState>) => (picked = { ...picker, ...patch });
 	type Part = 'value' | 'waist' | 'inseam' | 'cup';
 	/** A handler that puts the value of a select or a text field into one part of the state. */
@@ -124,9 +130,9 @@
 	}
 </script>
 
-<Field.Field data-invalid={sizeError ? true : undefined}>
-	<Field.Label for={id('size-system')}>Size</Field.Label>
-	<div class="flex flex-col gap-3">
+<Field.Field data-invalid={sizeError ? true : undefined} class={cn(FIELD, TOUCH_CONTROLS)}>
+	<Field.Label for={id('size-system')} class={INVALID_LABEL}>Size</Field.Label>
+	<div class="flex flex-col gap-2">
 		<NativeSelect.Root
 			id={id('size-system')}
 			class="w-full sm:w-64"
@@ -146,16 +152,16 @@
 				variant="outline"
 				spacing={2}
 				aria-label="{SIZE_SYSTEM_LABELS[picker.system]} size"
-				class="flex flex-wrap justify-start"
+				class={CHIP_ROW}
 				value={picker.value}
 				onValueChange={(value: string) => set({ value: value ?? '' })}
 				{disabled}
 			>
 				{#if kind === 'one'}
-					<ToggleGroup.Item value="one" class="h-9 px-3 {ON}">One size</ToggleGroup.Item>
+					<ToggleGroup.Item value="one" class={CHIP}>One size</ToggleGroup.Item>
 				{:else}
 					{#each values as value (value)}
-						<ToggleGroup.Item {value} class="h-9 min-w-11 px-2.5 tabular-nums {ON}">
+						<ToggleGroup.Item {value} class="{CHIP} tabular-nums">
 							{value}
 						</ToggleGroup.Item>
 					{/each}
@@ -178,9 +184,9 @@
 				{/each}
 			</NativeSelect.Root>
 		{:else if kind === 'waist'}
-			<div class="flex flex-wrap gap-3">
+			<div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
 				<NativeSelect.Root
-					class="w-32"
+					class="w-full sm:w-36"
 					value={picker.waist}
 					onchange={setPart('waist')}
 					aria-label="Waist"
@@ -193,7 +199,7 @@
 					{/each}
 				</NativeSelect.Root>
 				<NativeSelect.Root
-					class="w-36"
+					class="w-full sm:w-36"
 					value={picker.inseam}
 					onchange={setPart('inseam')}
 					aria-label="Inseam"
@@ -206,10 +212,10 @@
 				</NativeSelect.Root>
 			</div>
 		{:else if kind === 'bra'}
-			<div class="flex flex-wrap items-center gap-3">
+			<div class="flex flex-wrap items-center gap-2">
 				<Input
 					id={id('bra-band')}
-					class="h-9 w-20 tabular-nums"
+					class="w-20 tabular-nums"
 					inputmode="numeric"
 					maxlength={2}
 					pattern="[0-9]*"
@@ -257,15 +263,15 @@
 				variant="outline"
 				spacing={2}
 				aria-label="Width"
-				class="flex flex-wrap justify-start"
+				class={segmentRow(SIZE_WIDTHS.length + 1)}
 				value={picker.width || 'regular'}
 				onValueChange={(value: string) =>
 					set({ width: !value || value === 'regular' ? '' : value })}
 				{disabled}
 			>
-				<ToggleGroup.Item value="regular" class="h-9 px-3 {ON}">Regular</ToggleGroup.Item>
+				<ToggleGroup.Item value="regular" class={SEGMENT}>Regular</ToggleGroup.Item>
 				{#each SIZE_WIDTHS as width (width)}
-					<ToggleGroup.Item value={width} class="h-9 px-3 {ON}">
+					<ToggleGroup.Item value={width} class={SEGMENT}>
 						{SIZE_WIDTH_LABELS[width]}
 					</ToggleGroup.Item>
 				{/each}

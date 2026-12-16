@@ -21,6 +21,8 @@ export interface ClosetData {
 	groups: SectionGroup[];
 	/** True when more items match than the list shows. */
 	truncated: boolean;
+	/** Count of the archived items that match the other filters, shown or not. */
+	archivedCount: number;
 }
 
 export async function loadCloset(services: Services, url: URL): Promise<ClosetData> {
@@ -50,11 +52,20 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 								...(await services.items.search({ ...filters, limit: 1, offset: CLOSET_LIMIT }))
 							]
 				);
-	const [categories, tags, colors, all] = await Promise.all([
+	const isArchived = (item: Item) => item.archivedAt !== null;
+	// The archived items that match, for the "Show archived" link. With archived shown, the list
+	// has them already, unless it is cut.
+	const archived = scanItems(
+		services.items,
+		{ ...filters, includeArchived: true },
+		(item) => isArchived(item) && (!state.noPhoto || item.primaryPhotoId === null)
+	);
+	const [categories, tags, colors, all, archivedItems] = await Promise.all([
 		services.items.listSections(),
 		services.items.listTags(),
 		services.items.listColors(),
-		found
+		found,
+		archived
 	]);
 	const items = all.slice(0, CLOSET_LIMIT);
 	const sections = categories.find((c) => c.category === state.category)?.sections ?? [];
@@ -68,6 +79,7 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		tags,
 		items,
 		groups: groupBySection(items, order),
-		truncated: all.length > CLOSET_LIMIT
+		truncated: all.length > CLOSET_LIMIT,
+		archivedCount: archivedItems.length
 	};
 }

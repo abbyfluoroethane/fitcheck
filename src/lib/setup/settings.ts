@@ -12,12 +12,19 @@ export interface SettingInfo {
 	saved: boolean;
 }
 
-/** The short label of a source, for a Badge. */
+/** The short label of a source. */
 export function sourceLabel(source: Source): string {
-	if (source === 'env') return 'Env var';
+	if (source === 'env') return 'From env var';
 	if (source === 'stored') return 'Saved';
 	return 'Not set';
 }
+
+/**
+ * The text of the Badge next to a setting, or null for no badge. A setting that is not set shows
+ * "Not set" as its value, so a badge would say it two times.
+ */
+export const sourceBadge = (source: Source): string | null =>
+	source === 'default' ? null : sourceLabel(source);
 
 export interface SettingRow {
 	id: string;

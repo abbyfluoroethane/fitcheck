@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { CategorySections } from '../shared/types';
-import { addUrl, addUrlFor, closetNav, initials, itemUrl, navSection, totalCount } from './nav';
+import {
+	addUrl,
+	addUrlFor,
+	backCrumb,
+	closetNav,
+	initials,
+	itemUrl,
+	navSection,
+	totalCount
+} from './nav';
 
 const categories: CategorySections[] = [
 	{ category: 'tops', label: 'Tops', count: 3, sections: [] },
@@ -71,5 +80,28 @@ describe('addUrlFor', () => {
 	it('drops a section with no category and an unknown category', () => {
 		expect(at('/closet?section=T-shirts')).toBe('/add');
 		expect(at('/closet?category=hats&section=x')).toBe('/add');
+	});
+});
+
+describe('backCrumb', () => {
+	it('gives the nearest parent with an address', () => {
+		expect(
+			backCrumb([
+				{ label: 'Closet', href: '/closet' },
+				{ label: 'Tops', href: '/closet?category=tops' },
+				{ label: 'White tee' }
+			])
+		).toEqual({ label: 'Tops', href: '/closet?category=tops' });
+	});
+
+	it('skips a parent with no address', () => {
+		expect(
+			backCrumb([{ label: 'Closet', href: '/closet' }, { label: 'Tops' }, { label: 'Tee' }])
+		).toEqual({ label: 'Closet', href: '/closet' });
+	});
+
+	it('gives null on a top-level screen', () => {
+		expect(backCrumb([{ label: 'Overview' }])).toBeNull();
+		expect(backCrumb([])).toBeNull();
 	});
 });

@@ -19,15 +19,17 @@
 
 <div
 	data-slot="centered-page"
-	class="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10"
+	class="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 pt-[max(env(safe-area-inset-top),1.5rem)] pb-[max(env(safe-area-inset-bottom),1.5rem)] md:p-10"
 >
 	<div
-		class={cn('flex w-full flex-col gap-6', width === 'sm' ? 'max-w-sm' : 'max-w-xl', className)}
+		class={cn('flex w-full flex-col gap-8', width === 'sm' ? 'max-w-sm' : 'max-w-xl', className)}
 	>
-		<div class="flex items-center gap-2 self-center font-medium">
-			<Brand class="size-6 rounded-md" />
-			fitcheck
-		</div>
+		<a
+			href="/"
+			class="self-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+		>
+			<Brand wordmark size="lg" />
+		</a>
 		{@render children()}
 	</div>
 </div>

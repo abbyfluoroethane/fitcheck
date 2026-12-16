@@ -7,6 +7,7 @@
 	import * as Card from '../ui/card';
 	import { Spinner } from '../ui/spinner';
 	import { actionUrl, previousStep, stepUrl, type SetupStepId } from '../../setup/steps';
+	import { TOUCH } from './look';
 
 	let {
 		step,
@@ -29,14 +30,19 @@
 
 <Card.Footer class="justify-between gap-2 border-t">
 	{#if back}
-		<Button variant="outline" href={stepUrl(back)}>
+		<Button variant="outline" href={stepUrl(back)} class={TOUCH}>
 			<ArrowLeftIcon data-icon="inline-start" aria-hidden="true" />
 			Back
 		</Button>
 	{:else}
 		<span></span>
 	{/if}
-	<Button type="submit" formaction={actionUrl(step, action)} disabled={disabled || pending}>
+	<Button
+		type="submit"
+		formaction={actionUrl(step, action)}
+		disabled={disabled || pending}
+		class={TOUCH}
+	>
 		{label}
 		{#if pending}
 			<Spinner data-icon="inline-end" />

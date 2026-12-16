@@ -6,6 +6,7 @@
 	import { Input } from '../ui/input';
 	import type { SettingInfo } from '../../setup/settings';
 	import EnvValue from './env-value.svelte';
+	import { FIELD } from './look';
 
 	let {
 		label,
@@ -31,7 +32,7 @@
 {:else}
 	<Field.Field data-invalid={error ? true : undefined}>
 		<div class="flex items-center justify-between gap-2">
-			<Field.Label for={id}>{label}</Field.Label>
+			<Field.Label for={id} class="text-sm">{label}</Field.Label>
 			{#if setting.saved}<Badge variant="secondary">Saved</Badge>{/if}
 		</div>
 		<Input
@@ -39,6 +40,7 @@
 			{name}
 			type="password"
 			autocomplete="off"
+			class={FIELD}
 			placeholder={setting.saved ? 'Leave empty to keep the saved value' : ''}
 			aria-invalid={error ? true : undefined}
 		/>

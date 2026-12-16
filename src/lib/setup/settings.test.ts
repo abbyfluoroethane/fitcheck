@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loginRows, sourceLabel, tokenState, type SettingInfo } from './settings';
+import { loginRows, sourceBadge, sourceLabel, tokenState, type SettingInfo } from './settings';
 
 const unset: SettingInfo = { source: 'default', value: null, saved: false };
 
@@ -35,10 +35,16 @@ describe('loginRows', () => {
 describe('labels', () => {
 	it('name each source', () => {
 		expect(['env', 'stored', 'default'].map((s) => sourceLabel(s as never))).toEqual([
-			'Env var',
+			'From env var',
 			'Saved',
 			'Not set'
 		]);
+	});
+
+	it('show a badge only for a setting that is set', () => {
+		expect(sourceBadge('env')).toBe('From env var');
+		expect(sourceBadge('stored')).toBe('Saved');
+		expect(sourceBadge('default')).toBeNull();
 	});
 
 	it('describe the static token without its value', () => {

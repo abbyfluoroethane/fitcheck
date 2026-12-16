@@ -31,6 +31,19 @@ describe('loadOverview', () => {
 		const counts = Object.fromEntries(data.categories.map((c) => [c.category, c.count]));
 		expect(counts).toMatchObject({ tops: 1, shoes: 2, bottoms: 0, outerwear: 0 });
 		expect(data.categories[0].href).toBe('/closet?category=tops');
+		expect(data.categories.find((c) => c.category === 'shoes')?.coverPhotoId).toBeTruthy();
+		expect(data.categories.find((c) => c.category === 'bottoms')?.coverPhotoId).toBeNull();
+	});
+
+	it('takes a cover photo that the recent list does not show, when there is one', async () => {
+		const services = createFakeServices();
+		const old = await make(services, 'Old tee');
+		for (let i = 0; i < RECENT_LIMIT; i++) await make(services, `New ${i}`);
+		const data = await loadOverview(services);
+		const tops = data.categories.find((c) => c.category === 'tops');
+		const [withPhoto] = await services.items.search({ text: 'Old tee' });
+		expect(withPhoto.id).toBe(old.id);
+		expect(tops?.coverPhotoId).toBe(withPhoto.primaryPhotoId);
 	});
 
 	it('gives no groups and no items for an empty catalog', async () => {
@@ -46,7 +59,11 @@ describe('loadOverview', () => {
 		await make(services, 'Bare', {}, false);
 		const data = await loadOverview(services);
 		expect(data.attention.map((g) => g.key)).toEqual(['no-photo']);
-		expect(data.attention[0]).toMatchObject({ count: 1, href: '/closet?photo=none' });
+		expect(data.attention[0]).toMatchObject({
+			count: 1,
+			title: '1 item has no photo',
+			href: '/closet?photo=none'
+		});
 		expect(data.attention[0].items.map((i) => i.name)).toEqual(['Bare']);
 	});
 
@@ -58,7 +75,11 @@ describe('loadOverview', () => {
 		const data = await loadOverview(services);
 		const donate = data.attention.find((g) => g.key === 'donate');
 		const rarely = data.attention.find((g) => g.key === 'rarely');
-		expect(donate).toMatchObject({ count: 8, href: '/closet?status=donate' });
+		expect(donate).toMatchObject({
+			count: 8,
+			title: '8 items to donate',
+			href: '/closet?status=donate'
+		});
 		expect(donate?.items).toHaveLength(ATTENTION_LIMIT);
 		expect(rarely).toMatchObject({ count: 1, href: '/closet?status=rarely' });
 		expect(data.attention.map((g) => g.key)).toEqual(['donate', 'rarely']);

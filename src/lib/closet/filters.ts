@@ -149,7 +149,10 @@ export function closetUrl(state: Partial<ClosetState> = {}): string {
 	return query ? `${CLOSET_PATH}?${query}` : CLOSET_PATH;
 }
 
-/** The state with the filters and the search text removed. The category stays. */
+/**
+ * The state with the filters, the search text and "Show archived" removed. The category stays.
+ * The screen calls this "Clear all".
+ */
 export function clearFilters(state: ClosetState): ClosetState {
 	return {
 		category: state.category,
@@ -214,13 +217,13 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 	if (state.status)
 		out.push({
 			key: 'status',
-			label: STATUS_LABELS[state.status],
+			label: `Status: ${STATUS_LABELS[state.status]}`,
 			without: { ...state, status: null }
 		});
 	if (state.noPhoto)
 		out.push({ key: 'noPhoto', label: 'No photo', without: { ...state, noPhoto: false } });
 	if (state.archived)
-		out.push({ key: 'archived', label: 'With archived', without: { ...state, archived: false } });
+		out.push({ key: 'archived', label: 'Show archived', without: { ...state, archived: false } });
 	return out;
 }
 
@@ -230,6 +233,22 @@ export const closetTitle = (state: ClosetState) =>
 
 /** "1 item", "12 items". */
 export const itemCount = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
+
+/**
+ * The count line of a grid where the variants of one group show as one card: "11 items", or
+ * "11 items · 9 styles" when some cards stand for more than one item.
+ */
+export function itemAndStyleCount(items: number, cards: number): string {
+	if (cards >= items) return itemCount(items);
+	return `${itemCount(items)} · ${cards} ${cards === 1 ? 'style' : 'styles'}`;
+}
+
+/** The filters that the closet keeps behind "More filters": style, tag and no photo. */
+export const MORE_FILTER_KEYS: readonly ActiveFilter['key'][] = [...LIST_FIELDS, 'tag', 'noPhoto'];
+
+/** The count of the filters behind "More filters" that are set. */
+export const moreFilterCount = (state: ClosetState) =>
+	activeFilters(state).filter((filter) => MORE_FILTER_KEYS.includes(filter.key)).length;
 
 export interface SectionGroup {
 	category: Category;

@@ -1,9 +1,10 @@
 <script lang="ts">
-	// One item in a grid: the 3:4 photo, the name, the color and size chips, a short style line
-	// (styleSummary) and the section. The
-	// whole card is a link to the item screen. With `variants`, the card stands for a whole
-	// variant group: the chips show every color and size, and a corner badge counts the variants. The badge shows only what needs a look: rarely worn, donate, archived. A
-	// quantity other than 1 each shows in the corner, like "6 pairs".
+	// One item in a grid: the 3:4 photo, then two lines at most: the name, and one plain line with
+	// the color dots, the sizes and the section (or, under a section heading, the style summary).
+	// The whole card is a link to the item screen. With `variants`, the card stands for a whole
+	// variant group: the dots show every color, the line every size, and a corner badge counts the
+	// variants. Badges on the photo show only what needs a look: rarely worn, donate, archived,
+	// and a quantity other than 1, like "6 pairs".
 	import { ATTENTION_STATUSES } from '../../shared/status';
 	import { styleSummary } from '../../shared/styles';
 	import type { Item } from '../../shared/types';
@@ -25,7 +26,7 @@
 		item: Item;
 		/** The variants that the card stands for, `item` included. Default: just `item`. */
 		variants?: Item[];
-		/** Shows the section under the name. Turn it off under a section heading. */
+		/** Shows the section in the line under the name. Else the style summary shows there. */
 		showSection?: boolean;
 		/** 'attention' shows the badge for rarely worn and donate only. 'always' shows every status. */
 		showStatus?: 'attention' | 'always' | 'never';
@@ -34,8 +35,10 @@
 
 	const archived = $derived(item.archivedAt !== null);
 	const grouped = $derived(variants.length > 1);
-	const quantity = $derived(grouped ? null : quantityText(item.quantity, item.unit));
-	const style = $derived(styleSummary(item));
+	const quantity = $derived(
+		grouped || item.quantity === 1 ? null : quantityText(item.quantity, item.unit)
+	);
+	const detail = $derived(showSection ? item.section : styleSummary(item));
 	const statusShown = $derived(
 		showStatus === 'always' ||
 			(showStatus === 'attention' && ATTENTION_STATUSES.includes(item.status))
@@ -46,8 +49,7 @@
 	href={itemUrl(item.id)}
 	data-slot="item-card"
 	class={cn(
-		'group/item-card flex min-w-0 flex-col gap-2 rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-		archived && 'opacity-60',
+		'group/item-card flex min-w-0 flex-col gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
 		className
 	)}
 >
@@ -55,21 +57,14 @@
 		<ItemPhoto
 			photoId={item.primaryPhotoId}
 			category={item.category}
-			class="transition-[filter] group-hover/item-card:brightness-95"
+			class={cn(
+				'transition-[filter,opacity] group-hover/item-card:brightness-95',
+				archived && 'opacity-55 grayscale'
+			)}
 		/>
-		{#if grouped}
-			<Badge
-				variant="secondary"
-				class="absolute right-1.5 bottom-1.5 bg-background/90 tabular-nums backdrop-blur-sm"
-			>
-				{variants.length} variants
-			</Badge>
-		{:else if quantity}
-			<Badge
-				variant="secondary"
-				class="absolute right-1.5 bottom-1.5 bg-background/90 tabular-nums backdrop-blur-sm"
-			>
-				{quantity}
+		{#if grouped || quantity}
+			<Badge variant="secondary" class="absolute right-1.5 bottom-1.5 tabular-nums">
+				{grouped ? `${variants.length} variants` : quantity}
 			</Badge>
 		{/if}
 		{#if archived || statusShown}
@@ -77,19 +72,17 @@
 				{#if archived}
 					<Badge variant="secondary">Archived</Badge>
 				{:else}
-					<StatusBadge status={item.status} class="bg-background/90 backdrop-blur-sm" />
+					<StatusBadge status={item.status} onPhoto />
 				{/if}
 			</div>
 		{/if}
 	</div>
-	<div class="grid gap-0.5 px-0.5">
-		<span class="truncate text-sm leading-tight font-medium">{item.name}</span>
-		<VariantChips {variants} class="mt-0.5" />
-		{#if style}
-			<span class="truncate text-xs text-muted-foreground">{style}</span>
-		{/if}
-		{#if showSection}
-			<span class="truncate text-xs text-muted-foreground">{item.section}</span>
-		{/if}
+	<div class="grid gap-1 px-0.5">
+		<span
+			class="truncate text-sm leading-tight font-medium underline-offset-2 group-hover/item-card:underline"
+		>
+			{item.name}
+		</span>
+		<VariantChips {variants} {detail} colorName={false} />
 	</div>
 </a>

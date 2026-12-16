@@ -17,6 +17,8 @@ export interface SetupFormResult {
 	newToken?: string;
 	/** True after the static MCP token was removed. */
 	removed?: boolean;
+	/** True after a setting was saved on the settings screen, which stays on the screen. */
+	saved?: boolean;
 	/** True after an MCP client was disconnected (settings screen). */
 	disconnected?: boolean;
 }

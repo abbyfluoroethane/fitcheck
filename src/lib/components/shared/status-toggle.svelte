@@ -1,8 +1,9 @@
 <script lang="ts">
-	// The status quick switch: one of love, OK, rarely worn, donate. With `name`, it also posts
+	// The status quick switch: one of love, OK, rarely worn, donate, as an equal-width row. With `name`, it also posts
 	// its value in a form.
 	import { STATUS_SHORT_LABELS } from '../../shared/status';
 	import { STATUSES, STATUS_LABELS, type Status } from '../../shared/types';
+	import { SEGMENT, segmentRow } from '../../item-form/look';
 	import { cn } from '../../utils';
 	import * as ToggleGroup from '../ui/toggle-group';
 
@@ -36,14 +37,15 @@
 <ToggleGroup.Root
 	type="single"
 	variant="outline"
+	spacing={1}
 	{size}
 	{disabled}
 	bind:value={() => value, change}
 	aria-label="Status"
-	class={cn('w-full', className)}
+	class={cn(segmentRow(STATUSES.length), className)}
 >
 	{#each STATUSES as status (status)}
-		<ToggleGroup.Item value={status} aria-label={STATUS_LABELS[status]} class="flex-1">
+		<ToggleGroup.Item value={status} aria-label={STATUS_LABELS[status]} class={SEGMENT}>
 			{STATUS_SHORT_LABELS[status]}
 		</ToggleGroup.Item>
 	{/each}
