@@ -37,8 +37,17 @@ import {
 } from '../shared/types';
 import { schema, type Db } from './db';
 import { NotFoundError, ValidationError } from './errors';
-import { parseOrThrow, sizeOrThrow } from './validate';
+import { parseOrThrow, sizeOrThrow, stylesOrThrow } from './validate';
 import { compareSizes, sizeFilterValues } from '../shared/sizes';
+import {
+	findOption,
+	LIST_FIELDS,
+	SHARED_STYLE_FIELDS,
+	STYLE_FIELDS,
+	STYLE_FIELD_LABELS,
+	validValuesText,
+	type StyleField
+} from '../shared/styles';
 
 export interface ItemService {
 	/**
@@ -112,7 +121,7 @@ export interface ItemService {
 	listColors(): Promise<string[]>;
 
 	/**
-	 * Lists the different brands and fits of the items that are not archived, A to Z.
+	 * Lists the different brands of the items that are not archived, A to Z.
 	 * Values that differ only in case show one time. For the combobox hints of the forms.
 	 */
 	listFieldValues(): Promise<FieldValues>;
@@ -256,6 +265,23 @@ function filterConditions(ownerId: string, filters: ItemFiltersParsed): SQL[] {
 			sql`exists (select 1 from ${itemTag} join ${tag} on ${tag.id} = ${itemTag.tagId} where ${itemTag.itemId} = ${item.id} and ${tag.name} = ${filters.tag})`
 		);
 	}
+	for (const field of LIST_FIELDS) {
+		const wanted = filters[field];
+		if (!wanted || wanted.length === 0) continue;
+		const keys = wanted.map((raw) => {
+			const option = findOption(field, raw);
+			if (!option) {
+				throw new ValidationError([
+					{
+						path: field,
+						message: `${STYLE_FIELD_LABELS[field]}: choose one of ${validValuesText(field)}`
+					}
+				]);
+			}
+			return option.value;
+		});
+		conditions.push(inArray(item[field], keys));
+	}
 	if (filters.text) {
 		const pattern = likePattern(filters.text);
 		const parts = [
@@ -267,7 +293,7 @@ function filterConditions(ownerId: string, filters: ItemFiltersParsed): SQL[] {
 			sql`coalesce(${item.model}, '')`,
 			sql`coalesce(${item.colorSecondary}, '')`,
 			sql`coalesce(${item.size}, '')`,
-			sql`coalesce(${item.fit}, '')`
+			sql`coalesce(${item.fitNotes}, '')`
 		].map((column) => like(column, pattern));
 		parts.push(
 			sql`exists (select 1 from ${itemTag} join ${tag} on ${tag.id} = ${itemTag.tagId} where ${itemTag.itemId} = ${item.id} and ${like(tag.name, pattern)})`
@@ -357,6 +383,26 @@ function groupFieldsOf(row: Pick<ItemRow, (typeof GROUP_FIELDS)[number]>) {
 	};
 }
 
+/** The shared style fields of a row, for a write to the other items of its group. */
+function sharedStylesOf(row: ItemRow) {
+	return Object.fromEntries(SHARED_STYLE_FIELDS.map((field) => [field, row[field]])) as Pick<
+		ItemRow,
+		(typeof SHARED_STYLE_FIELDS)[number]
+	>;
+}
+
+/** The style fields of an input, and the rest of it. */
+export function splitStyles<T extends Record<string, unknown>>(input: T) {
+	const styles: Partial<Record<StyleField | 'fitNotes', unknown>> = {};
+	const rest: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(input)) {
+		if ((STYLE_FIELDS as readonly string[]).includes(key) || key === 'fitNotes') {
+			styles[key as StyleField] = value;
+		} else rest[key] = value;
+	}
+	return { styles, rest: rest as Omit<T, StyleField | 'fitNotes'> };
+}
+
 /** The service methods before they return promises. `better-sqlite3` works in sync mode. */
 type SyncItemService = {
 	[K in keyof ItemService]: (
@@ -420,7 +466,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 	/** Writes the group fields of `row` to the other items of its group. */
 	const syncGroup = (tx: Tx, row: ItemRow, stamp: string): void => {
 		tx.update(item)
-			.set({ ...groupFieldsOf(row), updatedAt: stamp })
+			.set({ ...groupFieldsOf(row), ...sharedStylesOf(row), updatedAt: stamp })
 			.where(and(mine, eq(item.groupId, row.groupId), sql`${item.id} <> ${row.id}`))
 			.run();
 	};
@@ -536,6 +582,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 		create(input: ItemCreate) {
 			const data = parseOrThrow(itemCreateSchema, input);
 			const sized = sizeOrThrow(data.category, data.section, data);
+			const styled = stylesOrThrow(data.category, data.section, splitStyles(data).styles);
 			return db.transaction((tx) => {
 				const id = newId();
 				const stamp = nextTime();
@@ -552,7 +599,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						color: data.color,
 						colorSecondary: data.colorSecondary ?? null,
 						...sized,
-						fit: data.fit ?? null,
+						...styled,
 						quantity: data.quantity,
 						unit: data.unit ?? defaultUnit(data.category, data.section),
 						status: data.status,
@@ -573,7 +620,8 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 			return db.transaction((tx) => {
 				const row = loadRow(tx, id);
 				if (!row) throw new NotFoundError('item', id);
-				const { tags, sizeSystem, size, sizeWidth, ...fields } = data;
+				const { tags, sizeSystem, size, sizeWidth, ...others } = data;
+				const { styles, rest: fields } = splitStyles(others);
 				const changes: Partial<typeof item.$inferInsert> = {};
 				for (const [key, value] of Object.entries(fields)) {
 					if (value !== undefined) Object.assign(changes, { [key]: value });
@@ -587,6 +635,13 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						row
 					)
 				);
+				const styled = stylesOrThrow(
+					fields.category ?? row.category,
+					fields.section ?? row.section,
+					styles,
+					row.heel
+				);
+				Object.assign(changes, styled);
 				if (fields.category !== undefined || fields.section !== undefined) {
 					changes.section = canonicalSection(
 						fields.category ?? row.category,
@@ -595,7 +650,10 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 				}
 				changes.updatedAt = nextTime(row.updatedAt);
 				tx.update(item).set(changes).where(eq(item.id, id)).run();
-				if (GROUP_FIELDS.some((field) => fields[field] !== undefined)) {
+				if (
+					GROUP_FIELDS.some((field) => fields[field] !== undefined) ||
+					SHARED_STYLE_FIELDS.some((field) => styled[field] !== undefined)
+				) {
 					const changed = loadRow(tx, id);
 					if (changed) syncGroup(tx, changed, changes.updatedAt);
 				}
@@ -675,13 +733,12 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 
 		listFieldValues() {
 			const rows = db
-				.select({ brand: item.brand, fit: item.fit })
+				.select({ brand: item.brand })
 				.from(item)
 				.where(and(mine, isNull(item.archivedAt)))
 				.all();
 			return {
-				brands: distinctValues(rows.map((row) => row.brand)),
-				fits: distinctValues(rows.map((row) => row.fit))
+				brands: distinctValues(rows.map((row) => row.brand))
 			};
 		},
 
@@ -729,6 +786,10 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 				const base = loadRow(tx, baseId);
 				if (!base) throw new NotFoundError('item', baseId);
 				const sized = sizeOrThrow(base.category, base.section, data);
+				const styled = stylesOrThrow(base.category, base.section, {
+					fit: data.fit,
+					fitNotes: data.fitNotes
+				});
 				const id = newId();
 				const stamp = nextTime();
 				tx.insert(item)
@@ -737,10 +798,11 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						ownerId,
 						groupId: base.groupId,
 						...groupFieldsOf(base),
+						...sharedStylesOf(base),
 						color: data.color,
 						colorSecondary: data.colorSecondary ?? null,
 						...sized,
-						fit: data.fit ?? null,
+						...styled,
 						quantity: data.quantity,
 						unit: data.unit ?? base.unit,
 						status: data.status,
@@ -771,6 +833,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 				tx.update(item)
 					.set({
 						...groupFieldsOf(target),
+						...sharedStylesOf(target),
 						groupId: target.groupId,
 						updatedAt: nextTime(row.updatedAt)
 					})

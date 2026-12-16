@@ -101,15 +101,15 @@ The root layout puts `title` in the browser tab. The header shows `crumbs`. The 
 
 ### Addresses
 
-| Screen    | Address                                                        | Helper                            |
-| --------- | -------------------------------------------------------------- | --------------------------------- |
-| Overview  | `/`                                                            | `HOME_PATH`                       |
-| Closet    | `/closet?category=&section=&color=&tag=&status=&q=&archived=1` | `closetUrl()` in `closet/filters` |
-| Item      | `/items/<id>`                                                  | `itemUrl(id)` in `shell/nav`      |
-| Quick add | `/add?category=&section=`                                      | `addUrl()` in `shell/nav`         |
-| Settings  | `/settings`                                                    | `SETTINGS_PATH`                   |
-| Setup     | `/setup?step=<id>`                                             | `stepUrl()` in `setup/steps`      |
-| Login     | `/auth/login?returnTo=`                                        |                                   |
+| Screen    | Address                                                                                                                                            | Helper                            |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Overview  | `/`                                                                                                                                                | `HOME_PATH`                       |
+| Closet    | `/closet?category=&section=&color=&sizeSystem=&size=&tag=&status=&q=&archived=1`, plus one parameter per style value (`cut=straight&cut=wide_leg`) | `closetUrl()` in `closet/filters` |
+| Item      | `/items/<id>`                                                                                                                                      | `itemUrl(id)` in `shell/nav`      |
+| Quick add | `/add?category=&section=`                                                                                                                          | `addUrl()` in `shell/nav`         |
+| Settings  | `/settings`                                                                                                                                        | `SETTINGS_PATH`                   |
+| Setup     | `/setup?step=<id>`                                                                                                                                 | `stepUrl()` in `setup/steps`      |
+| Login     | `/auth/login?returnTo=`                                                                                                                            |                                   |
 
 Links are plain `href` values from these helpers. fitcheck has no base path, so `resolve()` from `$app/paths` is not needed, and its lint rule is off.
 

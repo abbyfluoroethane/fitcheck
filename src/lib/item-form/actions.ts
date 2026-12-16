@@ -171,7 +171,7 @@ export async function restorePhotoBackground(
 	});
 }
 
-/** Adds a variant of the item with the color and size of the form. Gives the new variant. */
+/** Adds a variant of the item with the color, size, fit and fit notes of the form. Gives the new variant. */
 export async function addVariant(
 	services: Services,
 	id: string,
@@ -183,7 +183,9 @@ export async function addVariant(
 			color: formText(data, 'color'),
 			sizeSystem: (formText(data, 'sizeSystem') || null) as VariantCreate['sizeSystem'],
 			size: formText(data, 'size') || null,
-			sizeWidth: (formText(data, 'sizeWidth') || null) as VariantCreate['sizeWidth']
+			sizeWidth: (formText(data, 'sizeWidth') || null) as VariantCreate['sizeWidth'],
+			fit: formText(data, 'fit') || null,
+			fitNotes: formText(data, 'fitNotes') || null
 		})
 	);
 }

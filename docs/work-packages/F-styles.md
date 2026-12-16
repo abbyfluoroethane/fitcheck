@@ -187,3 +187,13 @@ A stored value that the category no longer offers still shows and saves, the sam
 5. The four npm commands pass.
 6. Screenshots at 390 x 844 and 1280 x 800, light and dark: the picker for a top, jeans, shorts in both modes, a skirt, a dress, heels, a number error, the closet style filter, and an item card and detail with style fields. You looked at each one.
 7. On a copy of the live database (`sqlite3 .backup`), the migration runs, every row of the backfill table comes out as the table says, and no fit text is lost.
+
+## As built
+
+What changed from the plan above:
+
+- `fit` keeps its column name. The migration copies the old text to the new `fit_notes` column and clears `fit`, so no column is renamed.
+- The shared style fields are in `SHARED_STYLE_FIELDS` (`styles.ts`), not in `GROUP_FIELDS`. `ItemGroup` keeps its short shape. The service syncs both lists.
+- The one-time backfill runs while the setting `styles_backfill_pending` exists. The migration writes it and `backfillStyles` deletes it.
+- The service fills the heel class from the heel height when no class is set or given, for Claude as well as the form.
+- `search_items` returns only the shared style fields that are set on the group, and `fit` on a variant when set. The full item output has every field and a `style` text.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../shared/types';
+import { NO_STYLE } from '../shared/styles';
 import { collapseVariants, distinctInOrder, sizeLabels } from './variants';
 
 const item = (id: string, groupId: string, photo: string | null = null): Item => ({
@@ -15,7 +16,8 @@ const item = (id: string, groupId: string, photo: string | null = null): Item =>
 	sizeSystem: null,
 	size: null,
 	sizeWidth: null,
-	fit: null,
+	...NO_STYLE,
+	fitNotes: null,
 	quantity: 1,
 	unit: 'each',
 	status: 'ok',

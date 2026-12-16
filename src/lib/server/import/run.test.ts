@@ -25,7 +25,8 @@ describe('importRows', () => {
 			color: 'blue',
 			colorSecondary: 'white',
 			status: 'rarely',
-			fit: 'Loose at the knee'
+			fit: null,
+			fitNotes: 'Loose at the knee'
 		});
 	});
 

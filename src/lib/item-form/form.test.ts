@@ -55,7 +55,7 @@ describe('itemCreateFromForm', () => {
 			name: ' Tee ',
 			brand: null,
 			size: null,
-			fit: null,
+			fitNotes: null,
 			colorSecondary: null,
 			acquiredOn: null,
 			color: '',
@@ -91,6 +91,45 @@ describe('itemUpdateFromForm', () => {
 			color: '',
 			notes: '',
 			tags: ['Goth', 'summer', 'goth']
+		});
+	});
+});
+
+describe('style fields', () => {
+	const base = { category: 'bottoms', section: 'Jeans', name: 'Jeans' };
+
+	it('reads the posted style fields for create, blank as null, absent left out', () => {
+		const input = itemCreateFromForm(
+			form({ ...base, fit: 'loose', cut: 'wide_leg', rise: '', inseam: '5', fitNotes: ' Long ' })
+		);
+		expect(input).toMatchObject({
+			fit: 'loose',
+			cut: 'wide_leg',
+			rise: null,
+			inseam: '5',
+			fitNotes: 'Long'
+		});
+		expect(input).not.toHaveProperty('neckline');
+		expect(input).not.toHaveProperty('heelHeight');
+	});
+
+	it('clears a posted empty style field on update and leaves the others out', () => {
+		const patch = itemUpdateFromForm(
+			form({ fit: '', cut: 'straight', heelHeight: '2.5', platformHeight: '', fitNotes: '' })
+		);
+		expect(patch).toEqual({
+			fit: null,
+			cut: 'straight',
+			heelHeight: '2.5',
+			platformHeight: null,
+			fitNotes: null
+		});
+	});
+
+	it('does not touch a style field that the form does not post', () => {
+		expect(itemUpdateFromForm(form({ category: 'tops', fit: 'tight' }))).toEqual({
+			category: 'tops',
+			fit: 'tight'
 		});
 	});
 });

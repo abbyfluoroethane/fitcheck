@@ -6,7 +6,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SECTIONS } from '../../shared/sections';
-import { CATEGORIES, type ItemCreate } from '../../shared/types';
+import { CATEGORIES, type ItemCreate, type ItemFilters } from '../../shared/types';
 import { NotFoundError, ValidationError } from '../errors';
 import type { ItemService } from '../items';
 
@@ -402,6 +402,63 @@ export function describeItemServiceContract(name: string, makeService: () => Ite
 				await items.addVariant(base.id, { color: 'black', sizeSystem: 'unisex', size: 'M' });
 				const [group] = await items.searchGroups({});
 				expect(group.variants.map((item) => item.size)).toEqual(['S', 'M', '2XL']);
+			});
+		});
+
+		describe('style fields', () => {
+			let items: ItemService;
+			beforeEach(() => {
+				items = makeService();
+			});
+			const jeans = (input: Partial<ItemCreate> = {}) =>
+				items.create({ category: 'bottoms', section: 'Jeans', name: 'Jeans', ...input });
+
+			it('stores the key of a label, and inches as a number', async () => {
+				const item = await jeans({ cut: 'Wide Leg', rise: 'high rise', fit: 'Oversized' });
+				expect(item).toMatchObject({ cut: 'wide_leg', rise: 'high', fit: 'oversized' });
+				const shoe = await items.create({
+					category: 'shoes',
+					section: 'Heels',
+					name: 'Pumps',
+					heelHeight: '3.5 in',
+					heelShape: 'Stiletto'
+				});
+				expect(shoe).toMatchObject({ heelHeight: 3.5, heelShape: 'stiletto', heel: 'mid' });
+			});
+
+			it('refuses a value in no list, and a number out of range, with the valid values', async () => {
+				await expect(jeans({ cut: 'banana' })).rejects.toThrow(/skinny/);
+				await expect(jeans({ fit: 'A bit loose at the knee' })).rejects.toBeInstanceOf(
+					ValidationError
+				);
+				await expect(
+					items.create({ category: 'shoes', section: 'Heels', name: 'X', heelHeight: 12 })
+				).rejects.toBeInstanceOf(ValidationError);
+			});
+
+			it('shares the group fields with every variant, and keeps fit per variant', async () => {
+				const base = await jeans({ cut: 'straight', fit: 'regular' });
+				const other = await items.addVariant(base.id, { color: 'black', fit: 'loose' });
+				expect(other).toMatchObject({ cut: 'straight', fit: 'loose' });
+				await items.update(base.id, { cut: 'bootcut', fit: 'tight' });
+				expect(await items.get(other.id)).toMatchObject({ cut: 'bootcut', fit: 'loose' });
+			});
+
+			it('clears a field with null or an empty string, and leaves absent fields', async () => {
+				const item = await jeans({ cut: 'straight', rise: 'mid' });
+				const changed = await items.update(item.id, { cut: '', fitNotes: 'Long in the leg' });
+				expect(changed).toMatchObject({ cut: null, rise: 'mid', fitNotes: 'Long in the leg' });
+			});
+
+			it('filters by style fields and finds fit notes by text', async () => {
+				await jeans({ name: 'A', cut: 'straight', rise: 'high' });
+				await jeans({ name: 'B', cut: 'wide_leg', rise: 'high' });
+				await jeans({ name: 'C', cut: 'skinny', fitNotes: 'Snug at the calf' });
+				const names = async (filters: ItemFilters) =>
+					(await items.search(filters)).map((item) => item.name).sort();
+				expect(await names({ cut: ['straight', 'Wide leg'], rise: 'high' })).toEqual(['A', 'B']);
+				expect(await names({ text: 'calf' })).toEqual(['C']);
+				await expect(items.search({ cut: 'banana' })).rejects.toBeInstanceOf(ValidationError);
 			});
 		});
 	});

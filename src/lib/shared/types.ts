@@ -13,6 +13,13 @@ import {
 	type SizeSystem,
 	type SizeWidth
 } from './sizes';
+import {
+	FIT_NOTES_MAX,
+	LIST_FIELDS,
+	NUMBER_FIELDS,
+	type ListField,
+	type NumberField
+} from './styles';
 import { MAX_QUANTITY, UNITS, type Unit } from './units';
 
 export const CATEGORIES = [
@@ -75,7 +82,8 @@ export interface Item {
 	id: string;
 	/**
 	 * The variant group. Items with the same groupId are variants of one base item. They share
-	 * GROUP_FIELDS and have their own color, size, fit, status, photos and the rest. An item that
+	 * GROUP_FIELDS and SHARED_STYLE_FIELDS, and have their own color, size, fit, status, photos and
+	 * the rest. An item that
 	 * is alone has its own id here.
 	 */
 	groupId: string;
@@ -99,7 +107,25 @@ export interface Item {
 	size: string | null;
 	/** Shoes only. Null is a regular width. */
 	sizeWidth: SizeWidth | null;
+	/**
+	 * Style fields (src/lib/shared/styles.ts). A list field holds a key of its list, such as
+	 * `wide_leg`. A number field holds inches. Null: not set. Fit is per variant. The rest are
+	 * shared by the group (SHARED_STYLE_FIELDS).
+	 */
 	fit: string | null;
+	/** Free notes on the fit and the style, for what the lists do not cover. */
+	fitNotes: string | null;
+	cut: string | null;
+	rise: string | null;
+	length: string | null;
+	inseam: number | null;
+	silhouette: string | null;
+	neckline: string | null;
+	sleeve: string | null;
+	heel: string | null;
+	heelShape: string | null;
+	heelHeight: number | null;
+	platformHeight: number | null;
 	/** How many of the item: 1 or more. */
 	quantity: number;
 	/** The unit of the quantity (src/lib/shared/units.ts). */
@@ -131,7 +157,10 @@ export interface ItemDetail extends Item {
 	variants: Item[];
 }
 
-/** The fields that all variants of a group share. A change to one changes all of them. */
+/**
+ * The fields that all variants of a group share. A change to one changes all of them. The style
+ * fields in SHARED_STYLE_FIELDS (src/lib/shared/styles.ts) are shared the same way.
+ */
 export const GROUP_FIELDS = ['category', 'section', 'name', 'brand', 'model'] as const;
 export type GroupField = (typeof GROUP_FIELDS)[number];
 
@@ -164,10 +193,9 @@ export interface CategorySections {
 	sections: SectionCount[];
 }
 
-/** The different brands and fits in use, A to Z. For the combobox hints of the forms. */
+/** The different brands in use, A to Z. For the combobox hints of the forms. */
 export interface FieldValues {
 	brands: string[];
-	fits: string[];
 }
 
 export interface TagCount {
@@ -228,6 +256,34 @@ export const sizeWidthSchema = optionalEnum(
 	`Choose one of: ${SIZE_WIDTHS.join(', ')}, or none for a regular width`
 );
 
+/**
+ * The style fields of a write. A list field takes a key, a label or a near spelling. A number
+ * field takes inches as a number or text. The service checks them with normalizeStyle
+ * (src/lib/shared/styles.ts). '' and null clear a field. Absent stays absent.
+ */
+const styleListInput = z.union([trimmed.max(60), z.null()]).optional();
+const styleNumberInput = z.union([z.number(), trimmed.max(20), z.null()]).optional();
+const styleInputShape = {
+	...(Object.fromEntries(LIST_FIELDS.map((field) => [field, styleListInput])) as Record<
+		ListField,
+		typeof styleListInput
+	>),
+	...(Object.fromEntries(NUMBER_FIELDS.map((field) => [field, styleNumberInput])) as Record<
+		NumberField,
+		typeof styleNumberInput
+	>),
+	fitNotes: optionalText(FIT_NOTES_MAX)
+};
+
+/** A style filter: one value or a list. Each value is a key or a label. */
+const styleFilter = z
+	.union([trimmed.max(60), z.array(trimmed.max(60)).max(30)])
+	.optional()
+	.transform((value) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]));
+const styleFilterShape = Object.fromEntries(
+	LIST_FIELDS.map((field) => [field, styleFilter])
+) as Record<ListField, typeof styleFilter>;
+
 /** A tag name: trimmed, lowercase, 1 to 40 characters. */
 export const tagNameSchema = trimmed.toLowerCase().min(1).max(40);
 
@@ -244,7 +300,7 @@ export const itemCreateSchema = z.object({
 	sizeSystem: sizeSystemSchema,
 	size: optionalText(OTHER_SIZE_MAX),
 	sizeWidth: sizeWidthSchema,
-	fit: optionalText(200),
+	...styleInputShape,
 	quantity: quantitySchema.default(1),
 	/** When absent, the service picks one from the category and section (defaultUnit). */
 	unit: unitSchema.optional(),
@@ -277,7 +333,7 @@ export const itemUpdateSchema = z.object({
 	sizeSystem: sizeSystemSchema,
 	size: optionalText(OTHER_SIZE_MAX),
 	sizeWidth: sizeWidthSchema,
-	fit: optionalText(200),
+	...styleInputShape,
 	quantity: quantitySchema.optional(),
 	unit: unitSchema.optional(),
 	status: statusSchema.optional(),
@@ -300,7 +356,18 @@ export const variantCreateSchema = itemCreateSchema.omit({
 	section: true,
 	name: true,
 	brand: true,
-	model: true
+	model: true,
+	cut: true,
+	rise: true,
+	length: true,
+	inseam: true,
+	silhouette: true,
+	neckline: true,
+	sleeve: true,
+	heel: true,
+	heelShape: true,
+	heelHeight: true,
+	platformHeight: true
 });
 export type VariantCreate = z.input<typeof variantCreateSchema>;
 
@@ -310,8 +377,10 @@ export const MAX_SEARCH_LIMIT = 500;
 /**
  * Filters for ItemService.search. All filters combine with AND. Text matches ignore case.
  *
- * - text: matches a part of name, brand, model, section, color, colorSecondary, size, fit, notes or
- *   a tag name.
+ * - text: matches a part of name, brand, model, section, color, colorSecondary, size, fit notes,
+ *   notes or a tag name.
+ * - fit, cut, rise, …: a style list field. One value or a list, each a key or a label. An item
+ *   matches when its value is one of them.
  * - section: exact match, ignore case.
  * - color: a palette color. Matches color or colorSecondary.
  * - tag: exact tag name.
@@ -331,6 +400,7 @@ export const itemFiltersSchema = z.object({
 	size: trimmed.max(OTHER_SIZE_MAX).optional(),
 	tag: tagNameSchema.optional(),
 	status: statusSchema.optional(),
+	...styleFilterShape,
 	includeArchived: z.boolean().default(false),
 	limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(DEFAULT_SEARCH_LIMIT),
 	offset: z.number().int().min(0).default(0)

@@ -2,6 +2,7 @@
 // Client and server. No Svelte here, so the tests run in Node.
 
 import { formatSize } from '../../shared/sizes';
+import { styleRows } from '../../shared/styles';
 import { colorLabel } from '../../shared/colors';
 import { quantityText } from '../../shared/units';
 import { parseTags } from '../../item-form/form';
@@ -25,7 +26,10 @@ export function formatDate(value: string): string {
 	});
 }
 
-/** The facts of the read view, in display order. Tags and notes have their own place. */
+/**
+ * The facts of the read view, in display order. Tags and notes have their own place. Style
+ * fields and fit notes show only when set, so a shirt does not list "Inseam: Not set".
+ */
 export function itemFacts(item: Item): Fact[] {
 	return [
 		{ label: 'Category', value: CATEGORY_LABELS[item.category] },
@@ -35,7 +39,8 @@ export function itemFacts(item: Item): Fact[] {
 		{ label: 'Color', value: colorLabel(item.color) },
 		{ label: 'Second color', value: colorLabel(item.colorSecondary ?? '') },
 		{ label: 'Size', value: formatSize(item, 'long') ?? '' },
-		{ label: 'Fit', value: item.fit ?? '' },
+		...styleRows(item).map((row) => ({ label: row.label, value: row.value })),
+		...(item.fitNotes ? [{ label: 'Fit notes', value: item.fitNotes }] : []),
 		{ label: 'Quantity', value: quantityText(item.quantity, item.unit) ?? '1' },
 		{ label: 'Acquired on', value: item.acquiredOn ? formatDate(item.acquiredOn) : '' }
 	];

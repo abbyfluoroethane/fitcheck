@@ -11,7 +11,9 @@
 	import { itemUrl } from '../../shell/nav';
 	import { compareSizes } from '../../shared/sizes';
 	import ColorSwatches from '../shared/color-swatches.svelte';
+	import { FIT_NOTES_MAX } from '../../shared/styles';
 	import SizePicker from '../shared/size-picker.svelte';
+	import StylePicker from '../shared/style-picker.svelte';
 	import StatusBadge from '../shared/status-badge.svelte';
 	import VariantChips from '../shared/variant-chips.svelte';
 	import { Badge } from '../ui/badge';
@@ -22,6 +24,7 @@
 	import * as Item_ from '../ui/item';
 	import { NativeSelect, NativeSelectOption } from '../ui/native-select';
 	import { Spinner } from '../ui/spinner';
+	import { Textarea } from '../ui/textarea';
 
 	interface JoinTarget {
 		id: string;
@@ -40,6 +43,7 @@
 
 	let addOpen = $state(false);
 	let color = $state('');
+	let fitNotes = $state('');
 	let busy = $state<string | null>(null);
 	let targetId = $state('');
 
@@ -170,6 +174,7 @@
 			use:enhance={submit('add', 'Variant added', (data) => {
 				addOpen = false;
 				color = '';
+				fitNotes = '';
 				if (typeof data.id === 'string') void goto(itemUrl(data.id));
 			})}
 		>
@@ -191,7 +196,25 @@
 						start={{ sizeSystem: null, size: null, sizeWidth: null }}
 						startSystem={item.sizeSystem}
 					/>
+					<!-- Only fit: the other style fields belong to the group. -->
+					<StylePicker
+						idPrefix="variant"
+						category={item.category}
+						section={item.section}
+						start={{}}
+						only={['fit']}
+					/>
 				{/if}
+				<Field.Field>
+					<Field.Label for="variant-fit-notes">Fit notes</Field.Label>
+					<Textarea
+						id="variant-fit-notes"
+						name="fitNotes"
+						rows={2}
+						maxlength={FIT_NOTES_MAX}
+						bind:value={fitNotes}
+					/>
+				</Field.Field>
 			</Field.Group>
 			<Dialog.Footer>
 				<Button type="submit" disabled={busy !== null}>

@@ -1,5 +1,6 @@
 // The closet state lives in the URL:
 // /closet?category=&section=&color=&sizeSystem=&size=&tag=&status=&photo=none&q=&archived=1
+// Each style filter is one parameter per value, with the field name: cut=straight&cut=wide_leg.
 // These plain functions map the URL to a state and back. Client and server.
 
 import { colorLabel } from '../shared/colors';
@@ -10,6 +11,14 @@ import {
 	sizeValues,
 	type SizeSystem
 } from '../shared/sizes';
+import {
+	ALL_OPTIONS,
+	LIST_FIELDS,
+	STYLE_FIELD_LABELS,
+	styleFieldsFor,
+	styleLabel,
+	type ListField
+} from '../shared/styles';
 import {
 	CATEGORIES,
 	CATEGORY_LABELS,
@@ -31,6 +40,11 @@ export interface ClosetState {
 	size: string | null;
 	tag: string | null;
 	status: Status | null;
+	/**
+	 * Style filters: for each list field, the keys to match (any of them). Only the fields of
+	 * styleFilterFields, each with at least one key, in list order.
+	 */
+	style: StyleFilter;
 	/** True shows only items with no photo. The URL has photo=none. */
 	noPhoto: boolean;
 	/** Search text. Matches the fields that ItemService.search matches. */
@@ -38,7 +52,49 @@ export interface ClosetState {
 	archived: boolean;
 }
 
+export type StyleFilter = Partial<Record<ListField, string[]>>;
+
 export const CLOSET_PATH = '/closet';
+
+/**
+ * The list fields that the closet can filter by for a category and section: the list fields of
+ * styleFieldsFor. With no category, only fit.
+ */
+export function styleFilterFields(category: Category | null, section: string | null): ListField[] {
+	if (!category) return ['fit'];
+	return styleFieldsFor(category, section ?? '').flatMap((spec) =>
+		spec.kind === 'list' ? [spec.field] : []
+	);
+}
+
+/**
+ * Keeps only the fields that the category and section offer, and only known keys, once each,
+ * in list order. Drops a field with no keys.
+ */
+export function scopeStyle(
+	style: StyleFilter | undefined,
+	category: Category | null,
+	section: string | null
+): StyleFilter {
+	const out: StyleFilter = {};
+	if (!style) return out;
+	for (const field of styleFilterFields(category, section)) {
+		const wanted = style[field];
+		if (!wanted?.length) continue;
+		const keys = ALL_OPTIONS[field]
+			.map((option) => option.value)
+			.filter((value) => wanted.includes(value));
+		if (keys.length > 0) out[field] = keys;
+	}
+	return out;
+}
+
+/** The style filter with the keys of one field set. No keys removes the field. */
+export function withStyle(state: ClosetState, field: ListField, keys: string[]): ClosetState {
+	const style: StyleFilter = { ...state.style, [field]: keys };
+	if (keys.length === 0) delete style[field];
+	return { ...state, style };
+}
 
 const text = (params: URLSearchParams, name: string, max: number): string | null => {
 	const value = params.get(name)?.trim();
@@ -52,14 +108,22 @@ export function parseClosetState(params: URLSearchParams): ClosetState {
 	const sizeSystem = params.get('sizeSystem');
 	const system = isSizeSystem(sizeSystem) ? sizeSystem : null;
 	const size = text(params, 'size', 40);
+	const knownCategory = CATEGORIES.find((name) => name === category) ?? null;
+	const section = text(params, 'section', 80);
+	const style: StyleFilter = {};
+	for (const field of LIST_FIELDS) {
+		const keys = params.getAll(field).flatMap((value) => value.split(','));
+		if (keys.length > 0) style[field] = keys.map((key) => key.trim().toLowerCase());
+	}
 	return {
-		category: CATEGORIES.find((name) => name === category) ?? null,
-		section: text(params, 'section', 80),
+		category: knownCategory,
+		section,
 		color: text(params, 'color', 60),
 		sizeSystem: system,
 		size: system && size && sizeValues(system).includes(size) ? size : null,
 		tag: text(params, 'tag', 40)?.toLowerCase() ?? null,
 		status: STATUSES.find((name) => name === status) ?? null,
+		style: scopeStyle(style, knownCategory, section),
 		noPhoto: params.get('photo') === 'none',
 		q: text(params, 'q', 200),
 		archived: params.get('archived') === '1'
@@ -76,6 +140,8 @@ export function closetUrl(state: Partial<ClosetState> = {}): string {
 	if (state.sizeSystem && state.size) params.set('size', state.size);
 	if (state.tag) params.set('tag', state.tag);
 	if (state.status) params.set('status', state.status);
+	const style = scopeStyle(state.style, state.category ?? null, state.section ?? null);
+	for (const field of LIST_FIELDS) for (const key of style[field] ?? []) params.append(field, key);
 	if (state.noPhoto) params.set('photo', 'none');
 	if (state.q) params.set('q', state.q);
 	if (state.archived) params.set('archived', '1');
@@ -93,6 +159,7 @@ export function clearFilters(state: ClosetState): ClosetState {
 		size: null,
 		tag: null,
 		status: null,
+		style: {},
 		noPhoto: false,
 		q: null,
 		archived: false
@@ -108,7 +175,7 @@ export function activeFilterCount(state: ClosetState): number {
 export const hasFilters = (state: ClosetState) => state.q !== null || activeFilterCount(state) > 0;
 
 export interface ActiveFilter {
-	key: 'section' | 'color' | 'size' | 'tag' | 'status' | 'noPhoto' | 'archived';
+	key: 'section' | 'color' | 'size' | ListField | 'tag' | 'status' | 'noPhoto' | 'archived';
 	label: string;
 	/** The state with this one filter removed. */
 	without: ClosetState;
@@ -133,6 +200,15 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 				: `Size: ${SIZE_SYSTEM_LABELS[state.sizeSystem]}`,
 			without: { ...state, sizeSystem: null, size: null }
 		});
+	for (const field of LIST_FIELDS) {
+		const keys = state.style[field];
+		if (!keys?.length) continue;
+		out.push({
+			key: field,
+			label: `${STYLE_FIELD_LABELS[field]}: ${keys.map((key) => styleLabel(field, key)).join(', ')}`,
+			without: withStyle(state, field, [])
+		});
+	}
 	if (state.tag)
 		out.push({ key: 'tag', label: `Tag: ${state.tag}`, without: { ...state, tag: null } });
 	if (state.status)

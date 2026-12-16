@@ -1,6 +1,7 @@
 // The import: turns parsed rows into items. It writes through ItemService.create only.
 
 import { canonicalSection } from '../../shared/sections';
+import { parseLegacyStyle } from '../../shared/styles';
 import type { Category } from '../../shared/types';
 import { NotImplementedError, ValidationError } from '../errors';
 import type { ItemService } from '../items';
@@ -92,13 +93,16 @@ export async function importRows(
 		}
 		if (!dryRun) {
 			try {
+				// The fit column is free text: take out the style fields that it names.
+				const style = parseLegacyStyle(category, section, row.fit);
 				await items.create({
 					category,
 					section,
 					name: row.name,
 					color: row.color,
 					colorSecondary: row.colorSecondary,
-					fit: row.fit,
+					...style.fields,
+					fitNotes: style.notes,
 					status: row.status,
 					notes: row.notes
 				});

@@ -2,6 +2,7 @@
 // Client code imports this file, so it must not import server code (types only).
 
 import { DEFAULT_SECTIONS } from '../shared/sections';
+import { STYLE_FIELDS } from '../shared/styles';
 import {
 	CATEGORIES,
 	type Category,
@@ -68,12 +69,16 @@ export function itemCreateFromForm(data: FormData): ItemCreate {
 		sizeSystem: formTextOrNull(data, 'sizeSystem') as ItemCreate['sizeSystem'],
 		size: formTextOrNull(data, 'size'),
 		sizeWidth: formTextOrNull(data, 'sizeWidth') as ItemCreate['sizeWidth'],
-		fit: formTextOrNull(data, 'fit'),
+		fitNotes: formTextOrNull(data, 'fitNotes'),
 		notes: formText(data, 'notes'),
 		acquiredOn: formTextOrNull(data, 'acquiredOn'),
 		tags: parseTags(formText(data, 'tags'))
 	};
 	// An empty status means "use the default". An unknown one is left for the schema to refuse.
+	// The style picker posts only the fields that the category offers. The service checks them.
+	for (const field of STYLE_FIELDS) {
+		if (data.has(field)) input[field] = formTextOrNull(data, field);
+	}
 	const status = formText(data, 'status');
 	if (status !== '') input.status = status as ItemCreate['status'];
 	const quantity = formQuantity(data);
@@ -91,7 +96,10 @@ const NULLABLE_FIELDS = [
 	'sizeSystem',
 	'size',
 	'sizeWidth',
-	'fit',
+	// Style fields: the picker posts only those it shows, so a value that the category does not
+	// offer stays as it is. '' clears a field.
+	...STYLE_FIELDS,
+	'fitNotes',
 	'acquiredOn'
 ] as const;
 const TEXT_FIELDS = ['name', 'color', 'notes'] as const;

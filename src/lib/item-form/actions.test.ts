@@ -3,6 +3,7 @@ import { NotFoundError, ValidationError } from '../server/errors';
 import { TINY_JPEG, createFakeServices } from '../server/testing/fakes';
 import {
 	addPhoto,
+	addVariant,
 	archiveItem,
 	removePhoto,
 	saveItem,
@@ -77,6 +78,63 @@ describe('saveItem', () => {
 		await expect(saveItem(services, 'nope', form({ name: 'X' }))).rejects.toBeInstanceOf(
 			NotFoundError
 		);
+	});
+});
+
+describe('saveItem with style fields', () => {
+	it('sets and clears posted style fields and keeps the ones the form does not post', async () => {
+		const services = createFakeServices();
+		const item = await services.items.create({
+			category: 'bottoms',
+			section: 'Jeans',
+			name: 'Jeans',
+			fit: 'loose',
+			cut: 'straight',
+			fitNotes: 'Long'
+		});
+		// The picker of a top does not post cut, so cut stays.
+		const result = await saveItem(
+			services,
+			item.id,
+			form({ category: 'tops', section: 'T-shirts', fit: '', neckline: 'V-neck', fitNotes: '' })
+		);
+		expect(result.ok).toBe(true);
+		expect(await services.items.get(item.id)).toMatchObject({
+			fit: null,
+			cut: 'straight',
+			neckline: 'v_neck',
+			fitNotes: null
+		});
+	});
+
+	it('puts a bad number on its field', async () => {
+		const services = createFakeServices();
+		const item = await services.items.create({ category: 'shoes', section: 'Heels', name: 'H' });
+		const result = await saveItem(services, item.id, form({ heelHeight: '20' }));
+		expect(result.ok).toBe(false);
+		if (!result.ok) expect(result.issues[0].path).toBe('heelHeight');
+	});
+});
+
+describe('addVariant', () => {
+	it('gives the variant its own fit and fit notes and the group style of the base', async () => {
+		const services = createFakeServices();
+		const item = await services.items.create({
+			category: 'bottoms',
+			section: 'Jeans',
+			name: 'Jeans',
+			fit: 'tight',
+			cut: 'straight'
+		});
+		const result = await addVariant(
+			services,
+			item.id,
+			form({ color: 'black', fit: 'loose', fitNotes: 'Size up' })
+		);
+		expect(result.ok).toBe(true);
+		if (result.ok) {
+			expect(result.item).toMatchObject({ fit: 'loose', fitNotes: 'Size up', cut: 'straight' });
+		}
 	});
 });
 

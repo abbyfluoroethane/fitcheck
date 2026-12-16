@@ -7,6 +7,7 @@ import {
 	index,
 	integer,
 	primaryKey,
+	real,
 	sqliteTable,
 	text,
 	uniqueIndex
@@ -60,7 +61,23 @@ export const item = sqliteTable(
 		size: text('size'),
 		/** Shoes only: a key of SIZE_WIDTHS. Null: a regular width. */
 		sizeWidth: text('size_width', { enum: SIZE_WIDTHS }),
+		/**
+		 * Style fields (src/lib/shared/styles.ts). A list field holds a key of its list. A number
+		 * field holds inches. Fit and fit notes are per variant. The others are shared by the group.
+		 */
 		fit: text('fit'),
+		fitNotes: text('fit_notes'),
+		cut: text('cut'),
+		rise: text('rise'),
+		length: text('length'),
+		inseam: real('inseam'),
+		silhouette: text('silhouette'),
+		neckline: text('neckline'),
+		sleeve: text('sleeve'),
+		heel: text('heel'),
+		heelShape: text('heel_shape'),
+		heelHeight: real('heel_height'),
+		platformHeight: real('platform_height'),
 		/** 1 or more. */
 		quantity: integer('quantity').notNull().default(1),
 		/** A key of UNITS (src/lib/shared/units.ts). */

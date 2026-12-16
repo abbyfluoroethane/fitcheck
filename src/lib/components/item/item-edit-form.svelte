@@ -54,7 +54,7 @@
 	let unit = $state<Unit>(start.unit);
 	let brand = $state(start.brand ?? '');
 	let model = $state(start.model ?? '');
-	let fit = $state(start.fit ?? '');
+	let fitNotes = $state(start.fitNotes ?? '');
 	let acquiredOn = $state(start.acquiredOn ?? '');
 	let notes = $state(start.notes);
 	let issues = $state<Record<string, string>>({});
@@ -189,12 +189,13 @@
 			{category}
 			{section}
 			sizeStart={start}
+			styleStart={start}
 			{fieldValues}
 			{tagsInUse}
 			{issues}
 			bind:brand
 			bind:model
-			bind:fit
+			bind:fitNotes
 			bind:acquiredOn
 			bind:tags
 			bind:notes
