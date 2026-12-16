@@ -65,7 +65,9 @@ export function itemCreateFromForm(data: FormData): ItemCreate {
 		model: formTextOrNull(data, 'model'),
 		color: formText(data, 'color'),
 		colorSecondary: formTextOrNull(data, 'colorSecondary'),
+		sizeSystem: formTextOrNull(data, 'sizeSystem') as ItemCreate['sizeSystem'],
 		size: formTextOrNull(data, 'size'),
+		sizeWidth: formTextOrNull(data, 'sizeWidth') as ItemCreate['sizeWidth'],
 		fit: formTextOrNull(data, 'fit'),
 		notes: formText(data, 'notes'),
 		acquiredOn: formTextOrNull(data, 'acquiredOn'),
@@ -82,7 +84,16 @@ export function itemCreateFromForm(data: FormData): ItemCreate {
 	return input;
 }
 
-const NULLABLE_FIELDS = ['brand', 'model', 'colorSecondary', 'size', 'fit', 'acquiredOn'] as const;
+const NULLABLE_FIELDS = [
+	'brand',
+	'model',
+	'colorSecondary',
+	'sizeSystem',
+	'size',
+	'sizeWidth',
+	'fit',
+	'acquiredOn'
+] as const;
 const TEXT_FIELDS = ['name', 'color', 'notes'] as const;
 
 /**
@@ -98,7 +109,7 @@ export function itemUpdateFromForm(data: FormData): ItemUpdate {
 		if (data.has(field)) patch[field] = formText(data, field);
 	}
 	for (const field of NULLABLE_FIELDS) {
-		if (data.has(field)) patch[field] = formTextOrNull(data, field);
+		if (data.has(field)) Object.assign(patch, { [field]: formTextOrNull(data, field) });
 	}
 	if (data.has('tags')) patch.tags = parseTags(formText(data, 'tags'));
 	const quantity = formQuantity(data);

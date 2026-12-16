@@ -26,7 +26,6 @@ src/lib/components/closet/**       (filters)
 src/lib/components/shared/size-picker.svelte    (new)
 src/lib/components/shared/variant-chips.svelte
 src/lib/components/shared/item-card.svelte
-scripts/import-markdown.ts         (parse sizes on import)
 ```
 
 ## Read first
@@ -106,7 +105,7 @@ A stored system that the category does not offer still shows and saves. For exam
 
 ## Changes by layer
 
-1. **Migration `0006_size_systems.sql`.** Add the columns. The backfill cannot call TypeScript, so it does it in SQL, with the same rules as `parseLegacySize`, and a test checks that both agree on the cases below. A size that is null or blank stays null. Everything that it cannot match becomes `other` with the text unchanged. No size is lost.
+1. **Migration `0006_size_systems.sql`.** Add the columns. Then `backfillSizes` (`src/lib/server/db/index.ts`) reads each old size with `parseLegacySize` when the database opens, so the backfill and the services use one rule. It does nothing once every size has a system. A size that is null or blank stays null. Everything that it cannot match becomes `other` with the text unchanged. No size is lost.
 
    | Today                         | After                            |
    | ----------------------------- | -------------------------------- |
@@ -116,7 +115,7 @@ A stored system that the category does not offer still shows and saves. For exam
    | `13`, `Women's 13` (shoes)    | womens_shoe `13`                 |
    | `3X-4X`                       | other `3X-4X`                    |
 
-2. **Item service.** Inside a variant group, variants sort by `sizeRank`, then color. The filter takes a system and a list of values. `listDistinct` drops `sizes`, because the pickers use the lists now.
+2. **Item service.** Inside a variant group, variants sort by color, then size small to large (`compareSizes`). The filter takes a system and a size. `listFieldValues` drops `sizes`, because the pickers use the lists now. Each write goes through `resolveSize`.
 
 3. **Form.** One `SizePicker` (`components/shared/size-picker.svelte`) serves the item edit form and quick add:
    - A `NativeSelect` for the system, filled from `sizeSystemsFor`. It starts on the system that this user picked last for this category (`localStorage`), else on the default.
@@ -131,7 +130,7 @@ A stored system that the category does not offer still shows and saves. For exam
    - Short form: item cards, variant chips, contact sheet labels, anywhere space is tight.
    - Long form: the item detail fields and facts, tables, and the MCP output (`size_label`).
 
-5. **Closet filters.** A size filter: first the system, then one or more values as chips. With no category chosen, offer every system. Active filters show as a `Badge` in short form.
+5. **Closet filters.** A size filter: first the system, then one value from its list (a dropdown). Waist, bra and Other filter by system only. With no category chosen, offer every system. Active filters show as a `Badge` in short form.
 
 6. **Claude (MCP).**
    - `create_item`, `update_item` and `add_variant` take `size_system`, `size` and `size_width`. They return a clear error that lists the valid values.
@@ -140,7 +139,7 @@ A stored system that the category does not offer still shows and saves. For exam
    - `list_sections` adds the size systems of each category, with their values, so Claude can learn the exact words.
    - Update the tool descriptions. Keep them short.
 
-7. **Markdown import.** Run `parseLegacySize` on the size text.
+7. **Markdown import.** No change: it writes through the item service, which reads a size with no system with `parseLegacySize`.
 
 ## Acceptance
 

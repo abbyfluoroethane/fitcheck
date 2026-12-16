@@ -26,6 +26,8 @@ describe('parseClosetState', () => {
 			category: null,
 			section: null,
 			color: null,
+			sizeSystem: null,
+			size: null,
 			tag: null,
 			status: null,
 			noPhoto: false,
@@ -37,12 +39,14 @@ describe('parseClosetState', () => {
 	it('reads every parameter', () => {
 		expect(
 			parse(
-				'category=shoes&section=Boots&color=black&tag=Warm&status=love&photo=none&q=suede&archived=1'
+				'category=shoes&section=Boots&color=black&sizeSystem=womens_shoe&size=13.5&tag=Warm&status=love&photo=none&q=suede&archived=1'
 			)
 		).toEqual({
 			category: 'shoes',
 			section: 'Boots',
 			color: 'black',
+			sizeSystem: 'womens_shoe',
+			size: '13.5',
 			tag: 'warm',
 			status: 'love',
 			noPhoto: true,
@@ -53,17 +57,38 @@ describe('parseClosetState', () => {
 
 	it('falls back to defaults for bad values', () => {
 		expect(
-			parse('category=hats&status=great&archived=yes&photo=some&section=%20%20&tag=&q=%20')
+			parse(
+				'category=hats&status=great&archived=yes&photo=some&section=%20%20&tag=&q=%20&sizeSystem=kids&size=XL'
+			)
 		).toEqual({
 			category: null,
 			section: null,
 			color: null,
+			sizeSystem: null,
+			size: null,
 			tag: null,
 			status: null,
 			noPhoto: false,
 			q: null,
 			archived: false
 		});
+	});
+
+	it('keeps a size only when it is in the list of its system', () => {
+		expect(parse('sizeSystem=unisex&size=XXL')).toMatchObject({ sizeSystem: 'unisex', size: null });
+		expect(parse('sizeSystem=bra&size=38DD')).toMatchObject({ sizeSystem: 'bra', size: null });
+		expect(parse('size=XL')).toMatchObject({ sizeSystem: null, size: null });
+	});
+});
+
+describe('size filter', () => {
+	it('shows one badge for the system and the size, and removes both', () => {
+		const state = parse('sizeSystem=womens_numeric&size=22');
+		const [filter] = activeFilters(state);
+		expect(filter.label).toBe('Size: W 22');
+		expect(filter.without).toMatchObject({ sizeSystem: null, size: null });
+		expect(activeFilters(parse('sizeSystem=bra'))[0].label).toBe('Size: Bra (US)');
+		expect(closetUrl(state)).toBe('/closet?sizeSystem=womens_numeric&size=22');
 	});
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../shared/types';
-import { collapseVariants, distinctInOrder, sortSizes } from './variants';
+import { collapseVariants, distinctInOrder, sizeLabels } from './variants';
 
 const item = (id: string, groupId: string, photo: string | null = null): Item => ({
 	id,
@@ -12,7 +12,9 @@ const item = (id: string, groupId: string, photo: string | null = null): Item =>
 	model: null,
 	color: 'black',
 	colorSecondary: null,
+	sizeSystem: null,
 	size: null,
+	sizeWidth: null,
 	fit: null,
 	quantity: 1,
 	unit: 'each',
@@ -46,9 +48,22 @@ describe('distinctInOrder', () => {
 	});
 });
 
-describe('sortSizes', () => {
-	it('puts letter sizes in order, then the rest with numbers in order', () => {
-		expect(sortSizes(['XXL', 'XL', 'S', '2XL'])).toEqual(['S', 'XL', 'XXL', '2XL']);
-		expect(sortSizes(['W 10', 'W 8', 'M'])).toEqual(['M', 'W 8', 'W 10']);
+describe('sizeLabels', () => {
+	it('gives the short labels small to large, once each', () => {
+		const sized = (id: string, sizeSystem: Item['sizeSystem'], size: string | null): Item => ({
+			...item(id, 'G1'),
+			sizeSystem,
+			size
+		});
+		expect(
+			sizeLabels([
+				sized('A', 'unisex', '2XL'),
+				sized('B', 'unisex', 'S'),
+				sized('C', 'womens_numeric', '10'),
+				sized('D', 'unisex', '2XL'),
+				sized('E', 'womens_numeric', '8'),
+				sized('F', null, null)
+			])
+		).toEqual(['S', '2XL', 'W 8', 'W 10']);
 	});
 });

@@ -6,7 +6,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_SECTIONS } from '../../shared/sections';
-import { CATEGORIES } from '../../shared/types';
+import { CATEGORIES, type ItemCreate } from '../../shared/types';
 import { NotFoundError, ValidationError } from '../errors';
 import type { ItemService } from '../items';
 
@@ -284,7 +284,12 @@ export function describeItemServiceContract(name: string, makeService: () => Ite
 				const black = await items.addVariant(base.id, { color: 'black', size: 'XL' });
 				await items.update(black.id, { name: 'Mock neck', size: 'L', brand: null });
 				const after = await items.get(base.id);
-				expect(after).toMatchObject({ name: 'Mock neck', brand: null, size: 'XXL' });
+				expect(after).toMatchObject({
+					name: 'Mock neck',
+					brand: null,
+					sizeSystem: 'unisex',
+					size: '2XL'
+				});
 				expect((await items.get(black.id))?.size).toBe('L');
 			});
 
@@ -333,14 +338,70 @@ export function describeItemServiceContract(name: string, makeService: () => Ite
 				expect(all[0]).toMatchObject({ groupId: base.groupId, name: 'Mock neck sweater' });
 				expect(all[0].variants.map((entry) => [entry.color, entry.size])).toEqual([
 					['black', 'XL'],
-					['black', 'XXL'],
-					['cream', 'XXL']
+					['black', '2XL'],
+					['cream', '2XL']
 				]);
 				const black = await items.searchGroups({ color: 'black', size: 'xl' });
 				expect(black[0].variants.map((entry) => entry.size)).toEqual(['XL']);
 				expect(await items.countGroups()).toBe(2);
 				expect(await items.countGroups({ text: 'mock neck' })).toBe(1);
 				expect(await items.searchGroups({ limit: 1, offset: 1 })).toHaveLength(1);
+			});
+		});
+
+		describe('sizes', () => {
+			let items: ItemService;
+			beforeEach(() => {
+				items = makeService();
+			});
+			const tee = (input: Partial<ItemCreate> = {}) =>
+				items.create({ category: 'tops', section: 'T-shirts', name: 'Tee', ...input });
+
+			it('stores a system and a size in the spelling of the list', async () => {
+				const item = await tee({ sizeSystem: 'womens_numeric', size: '02' });
+				expect(item).toMatchObject({ sizeSystem: 'womens_numeric', size: '2', sizeWidth: null });
+			});
+
+			it('refuses a size that is not in its system, and a width on a top', async () => {
+				await expect(tee({ sizeSystem: 'womens_numeric', size: 'XL' })).rejects.toBeInstanceOf(
+					ValidationError
+				);
+				await expect(
+					tee({ sizeSystem: 'unisex', size: 'XL', sizeWidth: 'wide' })
+				).rejects.toBeInstanceOf(ValidationError);
+			});
+
+			it('reads a size with no system, and clears a size with a null system', async () => {
+				const item = await tee({ size: "Men's XXL" });
+				expect(item).toMatchObject({ sizeSystem: 'unisex', size: '2XL' });
+				const cleared = await items.update(item.id, { sizeSystem: null });
+				expect(cleared).toMatchObject({ sizeSystem: null, size: null, sizeWidth: null });
+			});
+
+			it('keeps the size when an update does not touch it', async () => {
+				const item = await tee({ sizeSystem: 'unisex', size: 'L' });
+				const renamed = await items.update(item.id, { name: 'Tee two' });
+				expect(renamed).toMatchObject({ sizeSystem: 'unisex', size: 'L' });
+			});
+
+			it('filters by system and by size, in any system when none is given', async () => {
+				const unisex = await tee({ sizeSystem: 'unisex', size: 'XL' });
+				const womens = await tee({ sizeSystem: 'womens', size: 'XL' });
+				await tee({ sizeSystem: 'womens_numeric', size: '22' });
+				const ids = async (filters: Parameters<ItemService['search']>[0]) =>
+					(await items.search(filters)).map((item) => item.id).sort();
+				expect(await ids({ size: 'xl' })).toEqual([unisex.id, womens.id].sort());
+				expect(await ids({ sizeSystem: 'womens', size: 'XL' })).toEqual([womens.id]);
+				expect(await ids({ sizeSystem: 'womens_numeric' })).toHaveLength(1);
+				expect(await ids({ size: 'xxl' })).toEqual([]);
+			});
+
+			it('sorts the variants of a color small to large', async () => {
+				const base = await tee({ color: 'black', sizeSystem: 'unisex', size: '2XL' });
+				await items.addVariant(base.id, { color: 'black', sizeSystem: 'unisex', size: 'S' });
+				await items.addVariant(base.id, { color: 'black', sizeSystem: 'unisex', size: 'M' });
+				const [group] = await items.searchGroups({});
+				expect(group.variants.map((item) => item.size)).toEqual(['S', 'M', '2XL']);
 			});
 		});
 	});

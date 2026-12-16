@@ -6,6 +6,13 @@
 
 import { z } from 'zod';
 import { ALL_COLORS, COLORS } from './colors';
+import {
+	OTHER_SIZE_MAX,
+	SIZE_SYSTEMS,
+	SIZE_WIDTHS,
+	type SizeSystem,
+	type SizeWidth
+} from './sizes';
 import { MAX_QUANTITY, UNITS, type Unit } from './units';
 
 export const CATEGORIES = [
@@ -83,7 +90,15 @@ export interface Item {
 	color: string;
 	/** A key of COLORS, or null. */
 	colorSecondary: string | null;
+	/** The size system (src/lib/shared/sizes.ts). Null when the item has no size. */
+	sizeSystem: SizeSystem | null;
+	/**
+	 * The size, in the spelling of the system's list (normalizeSize). Null for no size and for
+	 * one_size. Show it with formatSize.
+	 */
 	size: string | null;
+	/** Shoes only. Null is a regular width. */
+	sizeWidth: SizeWidth | null;
 	fit: string | null;
 	/** How many of the item: 1 or more. */
 	quantity: number;
@@ -149,10 +164,9 @@ export interface CategorySections {
 	sections: SectionCount[];
 }
 
-/** The different brands, sizes and fits in use, A to Z. For the combobox hints of the forms. */
+/** The different brands and fits in use, A to Z. For the combobox hints of the forms. */
 export interface FieldValues {
 	brands: string[];
-	sizes: string[];
 	fits: string[];
 }
 
@@ -199,6 +213,21 @@ const secondColor = z
 	.transform((value) => (value === undefined ? undefined : value === '' ? null : value));
 export const statusSchema = z.enum(STATUSES);
 
+/** An enum value, or null. '' becomes null. Absent stays absent. */
+const optionalEnum = <T extends readonly [string, ...string[]]>(values: T, message: string) =>
+	z
+		.union([z.literal(''), z.null(), z.enum(values, { error: message })], { error: message })
+		.optional()
+		.transform((value) => (value === undefined ? undefined : value === '' ? null : value));
+export const sizeSystemSchema = optionalEnum(
+	SIZE_SYSTEMS,
+	`Choose one of: ${SIZE_SYSTEMS.join(', ')}`
+);
+export const sizeWidthSchema = optionalEnum(
+	SIZE_WIDTHS,
+	`Choose one of: ${SIZE_WIDTHS.join(', ')}, or none for a regular width`
+);
+
 /** A tag name: trimmed, lowercase, 1 to 40 characters. */
 export const tagNameSchema = trimmed.toLowerCase().min(1).max(40);
 
@@ -211,7 +240,10 @@ export const itemCreateSchema = z.object({
 	model: optionalText(120),
 	color: mainColor.default(''),
 	colorSecondary: secondColor,
-	size: optionalText(40),
+	/** The size fields go through resolveSize (src/lib/shared/sizes.ts) in the service. */
+	sizeSystem: sizeSystemSchema,
+	size: optionalText(OTHER_SIZE_MAX),
+	sizeWidth: sizeWidthSchema,
 	fit: optionalText(200),
 	quantity: quantitySchema.default(1),
 	/** When absent, the service picks one from the category and section (defaultUnit). */
@@ -242,7 +274,9 @@ export const itemUpdateSchema = z.object({
 	model: optionalText(120),
 	color: mainColor.optional(),
 	colorSecondary: secondColor,
-	size: optionalText(40),
+	sizeSystem: sizeSystemSchema,
+	size: optionalText(OTHER_SIZE_MAX),
+	sizeWidth: sizeWidthSchema,
 	fit: optionalText(200),
 	quantity: quantitySchema.optional(),
 	unit: unitSchema.optional(),
@@ -288,8 +322,13 @@ export const itemFiltersSchema = z.object({
 	category: categorySchema.optional(),
 	section: trimmed.max(80).optional(),
 	color: trimmed.max(60).optional(),
-	/** Exact size, ignore case. */
-	size: trimmed.max(40).optional(),
+	/** A size system. With `size`, the size is read in this system. */
+	sizeSystem: z.enum(SIZE_SYSTEMS).optional(),
+	/**
+	 * A size, ignore case. With no sizeSystem it matches the size in every system that can read it
+	 * (sizeFilterValues), so "XL" finds Unisex XL and Women's XL.
+	 */
+	size: trimmed.max(OTHER_SIZE_MAX).optional(),
 	tag: tagNameSchema.optional(),
 	status: statusSchema.optional(),
 	includeArchived: z.boolean().default(false),

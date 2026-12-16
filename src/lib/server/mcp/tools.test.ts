@@ -98,7 +98,10 @@ describe('search_items', () => {
 							id: shirt.id,
 							color: 'black',
 							color_secondary: null,
+							size_system: null,
 							size: null,
+							size_width: null,
+							size_label: null,
 							quantity: 1,
 							unit: 'each',
 							status: 'ok',
@@ -479,5 +482,73 @@ describe('add_item_photo_from_url', () => {
 		const item = await make({ name: 'Work boots' });
 		const result = await call('add_item_photo_from_url', { id: item.id, url: 'not a url' });
 		expect(result.isError).toBe(true);
+	});
+});
+
+describe('sizes', () => {
+	it('creates an item with a size system, and returns the long label', async () => {
+		const result = await call('create_item', {
+			category: 'shoes',
+			section: 'Boots',
+			name: 'Chelsea boots',
+			size_system: 'womens_shoe',
+			size: '13',
+			size_width: 'wide'
+		});
+		expect(result.isError).toBeFalsy();
+		expect(firstJson(result)).toMatchObject({
+			size_system: 'womens_shoe',
+			size: '13',
+			size_width: 'wide',
+			size_label: "Women's 13, wide"
+		});
+	});
+
+	it('reads a size with no system, and lists the right sizes for a wrong one', async () => {
+		const plain = await call('create_item', {
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'Tee',
+			size: 'xxl'
+		});
+		expect(firstJson(plain)).toMatchObject({ size_system: 'unisex', size: '2XL' });
+		const wrong = await call('create_item', {
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'Tee',
+			size_system: 'womens_numeric',
+			size: 'XL'
+		});
+		expect(wrong.isError).toBe(true);
+		expect(texts(wrong)[0]).toMatch(/size: Choose a Women's numerical size: 00, 0, 2/);
+	});
+
+	it('finds a size in any system when search gives no system', async () => {
+		await make({ name: 'Unisex tee', sizeSystem: 'unisex', size: 'XL' });
+		await make({ name: 'Women tee', sizeSystem: 'womens', size: 'XL' });
+		await make({ name: 'Small tee', sizeSystem: 'unisex', size: 'S' });
+		const body = firstJson(await call('search_items', { size: 'XL' }));
+		expect(body.total_groups).toBe(2);
+		const womens = firstJson(await call('search_items', { size_system: 'womens', size: 'xl' }));
+		expect(womens.total_groups).toBe(1);
+	});
+
+	it('lists the size systems with their sizes, and those of each category', async () => {
+		const body = firstJson(await call('list_sections'));
+		const systems = body.size_systems as { size_system: string; sizes: unknown }[];
+		expect(systems.find((entry) => entry.size_system === 'womens_plus')?.sizes).toEqual([
+			'1X',
+			'2X',
+			'3X',
+			'4X',
+			'5X'
+		]);
+		expect(systems.find((entry) => entry.size_system === 'bra')?.sizes).toMatch(/38DD/);
+		const categories = body.categories as { category: string; size_systems: string[] }[];
+		expect(categories.find((entry) => entry.category === 'shoes')?.size_systems).toEqual([
+			'womens_shoe',
+			'mens_shoe',
+			'other'
+		]);
 	});
 });

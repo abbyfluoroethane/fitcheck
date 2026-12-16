@@ -12,6 +12,14 @@ import type {
 	ItemUpdate,
 	VariantCreate
 } from '../../shared/types';
+import {
+	SIZE_SYSTEM_LABELS,
+	formatSize,
+	sizeSystemsFor,
+	sizeValues,
+	type SizeSystem,
+	type SizeWidth
+} from '../../shared/sizes';
 import type { ValidationIssue } from '../errors';
 
 /** Changes one camelCase name to snake_case. `colorSecondary` becomes `color_secondary`. */
@@ -40,7 +48,9 @@ export interface ItemFieldsInput {
 	model?: string | null;
 	color?: string;
 	color_secondary?: string | null;
+	size_system?: SizeSystem | null;
 	size?: string | null;
+	size_width?: SizeWidth | null;
 	fit?: string | null;
 	quantity?: number;
 	unit?: ItemCreate['unit'];
@@ -60,7 +70,9 @@ function toItemFields(input: ItemFieldsInput): ItemUpdate {
 		model: input.model,
 		color: input.color,
 		colorSecondary: input.color_secondary,
+		sizeSystem: input.size_system,
 		size: input.size,
+		sizeWidth: input.size_width,
 		fit: input.fit,
 		quantity: input.quantity,
 		unit: input.unit,
@@ -107,6 +119,7 @@ export interface FiltersInput {
 	category?: ItemFilters['category'];
 	section?: string;
 	color?: string;
+	size_system?: SizeSystem;
 	size?: string;
 	tag?: string;
 	status?: ItemFilters['status'];
@@ -119,6 +132,7 @@ export function toFilters(input: FiltersInput, limit?: number): ItemFilters {
 		category: input.category,
 		section: input.section,
 		color: input.color,
+		sizeSystem: input.size_system,
 		size: input.size,
 		tag: input.tag,
 		status: input.status,
@@ -137,13 +151,23 @@ export function toVariantRow(item: Item): Record<string, unknown> {
 		id: item.id,
 		color: item.color,
 		color_secondary: item.colorSecondary,
-		size: item.size,
+		...sizeOutput(item),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
 		tags: item.tags,
 		has_photo: item.primaryPhotoId !== null,
 		...(item.archivedAt ? { archived: true } : {})
+	};
+}
+
+/** The size fields of an item for the MCP output, with the long label. */
+export function sizeOutput(item: Item): Record<string, unknown> {
+	return {
+		size_system: item.sizeSystem,
+		size: item.size,
+		size_width: item.sizeWidth,
+		size_label: formatSize(item, 'long')
 	};
 }
 
@@ -162,7 +186,9 @@ export function toGroupRow(group: ItemGroup): Record<string, unknown> {
 
 /** A label that tells variants apart: the name, then color and size. For contact sheets. */
 export function variantLabel(item: Item): string {
-	const parts = [item.color, item.size].filter((part): part is string => Boolean(part));
+	const parts = [item.color, formatSize(item, 'short')].filter((part): part is string =>
+		Boolean(part)
+	);
 	return parts.length > 0 ? `${item.name} (${parts.join(', ')})` : item.name;
 }
 
@@ -178,7 +204,7 @@ export function toSearchRow(item: Item): Record<string, unknown> {
 		color_secondary: item.colorSecondary,
 		brand: item.brand,
 		model: item.model,
-		size: item.size,
+		...sizeOutput(item),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
@@ -200,7 +226,7 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 		model: item.model,
 		color: item.color,
 		color_secondary: item.colorSecondary,
-		size: item.size,
+		...sizeOutput(item),
 		fit: item.fit,
 		quantity: item.quantity,
 		unit: item.unit,
@@ -226,6 +252,25 @@ export function toSectionsOutput(categories: CategorySections[]): Record<string,
 			section: section.section,
 			count: section.count,
 			is_default: section.isDefault
-		}))
+		})),
+		size_systems: sizeSystemsFor(category.category)
+	}));
+}
+
+/** Every size system with its label and its sizes, for list_sections. */
+export function toSizeSystemsOutput(): Record<string, unknown>[] {
+	const extra: Partial<Record<SizeSystem, string>> = {
+		waist: 'Waist 24 to 48, then x and the inseam 26 to 36 if known, for example "32x30" or "32"',
+		bra: 'Band 28 to 50 and a cup of AA, A, B, C, D, DD, DDD, G, H, I, J, K, for example "38DD"',
+		one_size: 'No size value',
+		other: 'Free text, up to 40 characters, for what fits no list'
+	};
+	return (Object.keys(SIZE_SYSTEM_LABELS) as SizeSystem[]).map((system) => ({
+		size_system: system,
+		label: SIZE_SYSTEM_LABELS[system],
+		...(extra[system] ? { sizes: extra[system] } : { sizes: sizeValues(system) }),
+		...(system === 'womens_shoe' || system === 'mens_shoe'
+			? { widths: 'size_width: narrow, wide or extra_wide. Null is regular' }
+			: {})
 	}));
 }

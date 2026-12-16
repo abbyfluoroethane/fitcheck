@@ -9,7 +9,9 @@
 	import { toast } from 'svelte-sonner';
 	import type { Item, ItemDetail } from '../../shared/types';
 	import { itemUrl } from '../../shell/nav';
+	import { compareSizes } from '../../shared/sizes';
 	import ColorSwatches from '../shared/color-swatches.svelte';
+	import SizePicker from '../shared/size-picker.svelte';
 	import StatusBadge from '../shared/status-badge.svelte';
 	import VariantChips from '../shared/variant-chips.svelte';
 	import { Badge } from '../ui/badge';
@@ -17,7 +19,6 @@
 	import * as Card from '../ui/card';
 	import * as Dialog from '../ui/dialog';
 	import * as Field from '../ui/field';
-	import { Input } from '../ui/input';
 	import * as Item_ from '../ui/item';
 	import { NativeSelect, NativeSelectOption } from '../ui/native-select';
 	import { Spinner } from '../ui/spinner';
@@ -32,10 +33,7 @@
 
 	const all: Item[] = $derived(
 		[item, ...item.variants].sort(
-			(a, b) =>
-				a.color.localeCompare(b.color) ||
-				(a.size ?? '').localeCompare(b.size ?? '', undefined, { numeric: true }) ||
-				a.id.localeCompare(b.id)
+			(a, b) => a.color.localeCompare(b.color) || compareSizes(a, b) || a.id.localeCompare(b.id)
 		)
 	);
 	const grouped = $derived(item.variants.length > 0);
@@ -184,10 +182,16 @@
 					<Field.Label id="variant-color-label">Color</Field.Label>
 					<ColorSwatches name="color" bind:value={color} labelledby="variant-color-label" />
 				</Field.Field>
-				<Field.Field>
-					<Field.Label for="variant-size">Size</Field.Label>
-					<Input id="variant-size" name="size" autocomplete="off" maxlength={40} />
-				</Field.Field>
+				{#if addOpen}
+					<!-- Starts on the system of this item, with no size chosen. -->
+					<SizePicker
+						idPrefix="variant"
+						category={item.category}
+						section={item.section}
+						start={{ sizeSystem: null, size: null, sizeWidth: null }}
+						startSystem={item.sizeSystem}
+					/>
+				{/if}
 			</Field.Group>
 			<Dialog.Footer>
 				<Button type="submit" disabled={busy !== null}>

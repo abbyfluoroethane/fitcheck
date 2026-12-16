@@ -2,6 +2,7 @@
 	// The filter controls of the closet. On a wide screen they sit in one row. In the drawer on a
 	// phone they stack, each with a label.
 	import { colorLabel } from '../../shared/colors';
+	import { SIZE_SYSTEM_LABELS, isSizeSystem, sizeSystemsFor, sizeValues } from '../../shared/sizes';
 	import { STATUSES, STATUS_LABELS, type SectionCount, type TagCount } from '../../shared/types';
 	import type { ClosetState } from '../../closet/filters';
 	import { cn } from '../../utils';
@@ -56,6 +57,13 @@
 
 	const setSection = (event: SelectEvent) => showCloset({ ...closet, section: pick(event) });
 	const setColor = (event: SelectEvent) => showCloset({ ...closet, color: pick(event) });
+	const sizeSystems = $derived(sizeSystemsFor(closet.category ?? ''));
+	const sizeList = $derived(closet.sizeSystem ? sizeValues(closet.sizeSystem) : []);
+	function setSizeSystem(event: SelectEvent) {
+		const value = pick(event);
+		return showCloset({ ...closet, sizeSystem: isSizeSystem(value) ? value : null, size: null });
+	}
+	const setSize = (event: SelectEvent) => showCloset({ ...closet, size: pick(event) });
 	const setTag = (event: SelectEvent) => showCloset({ ...closet, tag: pick(event) });
 	function setStatus(event: SelectEvent) {
 		const value = pick(event);
@@ -99,6 +107,38 @@
 			{/each}
 		</NativeSelect>
 	</Field.Field>
+
+	<Field.Field class={stack ? '' : 'w-44'}>
+		{@render label('Size', id('size-system'))}
+		<NativeSelect
+			id={id('size-system')}
+			class="w-full"
+			value={closet.sizeSystem ?? ''}
+			onchange={setSizeSystem}
+		>
+			<NativeSelectOption value="">All sizes</NativeSelectOption>
+			{#each sizeSystems as system (system)}
+				<NativeSelectOption value={system}>{SIZE_SYSTEM_LABELS[system]}</NativeSelectOption>
+			{/each}
+			{#if closet.sizeSystem && !sizeSystems.includes(closet.sizeSystem)}
+				<NativeSelectOption value={closet.sizeSystem}>
+					{SIZE_SYSTEM_LABELS[closet.sizeSystem]}
+				</NativeSelectOption>
+			{/if}
+		</NativeSelect>
+	</Field.Field>
+
+	{#if sizeList.length > 0}
+		<Field.Field class={stack ? '' : 'w-28'}>
+			{@render label('Size value', id('size'))}
+			<NativeSelect id={id('size')} class="w-full" value={closet.size ?? ''} onchange={setSize}>
+				<NativeSelectOption value="">Any size</NativeSelectOption>
+				{#each sizeList as value (value)}
+					<NativeSelectOption {value}>{value}</NativeSelectOption>
+				{/each}
+			</NativeSelect>
+		</Field.Field>
+	{/if}
 
 	<Field.Field class={stack ? '' : 'w-40'}>
 		{@render label('Status', id('status'))}

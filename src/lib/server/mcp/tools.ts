@@ -22,6 +22,7 @@ import {
 	toItemOutput,
 	toItemUpdate,
 	toSectionsOutput,
+	toSizeSystemsOutput,
 	toVariantCreate,
 	variantLabel
 } from './mappers';
@@ -180,6 +181,7 @@ export function registerTools(server: McpServer, services: Services): void {
 				'Add a new base item to the wardrobe. Only category, section and name are required. ' +
 				'Keep the name plain: the color goes in color, the brand in brand, the model in model. ' +
 				'For another color or size of an item that exists, use add_variant instead. ' +
+				'A size is a size_system and a size from its list (see list_sections). A wrong size gets an error that lists the right ones. ' +
 				'Use list_sections first to reuse a section name that exists. ' +
 				'Returns the new item as JSON. To add a photo, use add_item_photo_from_url.',
 			inputSchema: createItemShape
@@ -231,8 +233,9 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'List sections',
 			description:
-				'List the eight categories with their sections and item counts, the status values, and the tags in use with their counts. ' +
-				'Use it to learn the words that the filters of search_items accept. Archived items do not count.',
+				'List the eight categories with their sections, item counts and size systems (the default first), the size systems with their sizes, ' +
+				'the status values, and the tags in use with their counts. ' +
+				'Use it to learn the words that the filters of search_items and the size fields accept. Archived items do not count.',
 			inputSchema: listSectionsShape,
 			annotations: { readOnlyHint: true }
 		},
@@ -243,6 +246,7 @@ export function registerTools(server: McpServer, services: Services): void {
 					content: [
 						json({
 							categories: toSectionsOutput(categories),
+							size_systems: toSizeSystemsOutput(),
 							statuses: STATUSES.map((status) => ({ status, label: STATUS_LABELS[status] })),
 							tags
 						})

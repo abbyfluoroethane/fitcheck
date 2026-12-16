@@ -1,8 +1,11 @@
 <script lang="ts">
-	// The optional details of an item: brand, model, size and fit (comboboxes with the values already in
-	// use), the acquired date, tags with hints, and notes. The add form shows them under "More
+	// The optional details of an item: the size (SizePicker), brand, model and fit (comboboxes with
+	// the values already in use), the acquired date, tags with hints, and notes. The add form shows them under "More
 	// details". The edit form shows them in place.
-	import type { FieldValues, TagCount } from '../../shared/types';
+	import type { SizeFields } from '../../shared/sizes';
+	import type { Category, FieldValues, TagCount } from '../../shared/types';
+	import type { PickerState } from '../../item-form/size-picker';
+	import SizePicker from '../shared/size-picker.svelte';
 	import { Button } from '../ui/button';
 	import * as Field from '../ui/field';
 	import { Input } from '../ui/input';
@@ -12,24 +15,33 @@
 
 	let {
 		idPrefix,
+		category,
+		section,
+		sizeStart,
 		fieldValues,
 		tagsInUse,
 		issues = {},
+		disabled = false,
+		sizeState = $bindable(),
 		brand = $bindable(''),
 		model = $bindable(''),
-		size = $bindable(''),
 		fit = $bindable(''),
 		acquiredOn = $bindable(''),
 		tags = $bindable(''),
 		notes = $bindable('')
 	}: {
 		idPrefix: string;
+		category: Category | '';
+		section: string;
+		/** The size the picker starts with. */
+		sizeStart: SizeFields;
 		fieldValues: FieldValues;
 		tagsInUse: TagCount[];
 		issues?: Record<string, string>;
+		disabled?: boolean;
+		sizeState?: PickerState;
 		brand?: string;
 		model?: string;
-		size?: string;
 		fit?: string;
 		acquiredOn?: string;
 		tags?: string;
@@ -40,6 +52,16 @@
 	const hints = $derived(tagHints(tagsInUse, tags));
 	const id = (name: string) => `${idPrefix}-${name}`;
 </script>
+
+<SizePicker
+	{idPrefix}
+	{category}
+	{section}
+	start={sizeStart}
+	{issues}
+	{disabled}
+	bind:picked={sizeState}
+/>
 
 <div class="grid gap-6 sm:grid-cols-3">
 	<Field.Field data-invalid={issues.brand ? true : undefined}>
@@ -69,21 +91,6 @@
 			aria-invalid={issues.model ? true : undefined}
 		/>
 		<Field.Error errors={fieldErrors(issues.model)} />
-	</Field.Field>
-
-	<Field.Field data-invalid={issues.size ? true : undefined}>
-		<Field.Label for={id('size')}>Size</Field.Label>
-		<Combobox
-			id={id('size')}
-			name="size"
-			bind:value={size}
-			options={fieldValues.sizes}
-			placeholder="Choose a size"
-			searchPlaceholder="Search or type a new size"
-			invalid={Boolean(issues.size)}
-			clearable
-		/>
-		<Field.Error errors={fieldErrors(issues.size)} />
 	</Field.Field>
 
 	<Field.Field data-invalid={issues.fit ? true : undefined}>
