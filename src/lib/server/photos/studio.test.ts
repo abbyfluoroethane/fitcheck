@@ -5,6 +5,7 @@ import {
 	STUDIO_HEIGHT,
 	STUDIO_WIDTH,
 	colorCorrection,
+	itemMask,
 	keepMainParts,
 	makeStudio,
 	placement
@@ -189,5 +190,54 @@ describe('makeStudio', () => {
 		const meta = await sharp(await makeStudio(original, empty)).metadata();
 		expect([meta.width, meta.height]).toEqual([300, 400]);
 		expect(meta.hasAlpha).toBe(false);
+	});
+});
+
+describe('itemMask', () => {
+	const W = 100;
+	const H = 100;
+	const blank = () => new Uint8Array(W * H);
+	const rect = (a: Uint8Array, x0: number, y0: number, w: number, h: number, value: number) => {
+		for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) a[y * W + x] = value;
+	};
+
+	it('drops a thin solid line that runs to the edge, with what hangs from it', () => {
+		const alpha = blank();
+		rect(alpha, 30, 30, 40, 50, 255); // the item
+		rect(alpha, 0, 10, 100, 3, 255); // a door frame bar across the photo
+		rect(alpha, 48, 13, 3, 17, 255); // joined to the item through a hook
+		const mask = itemMask(alpha, W, H);
+		expect(mask[11 * W + 5]).toBe(0);
+		expect(mask[11 * W + 95]).toBe(0);
+		expect(mask[20 * W + 49]).toBe(0);
+		expect(mask[50 * W + 50]).toBe(1);
+	});
+
+	it('keeps a thin hanger and hook that stay inside the photo', () => {
+		const alpha = blank();
+		rect(alpha, 30, 30, 40, 50, 255); // the item
+		rect(alpha, 40, 26, 20, 3, 255); // the hanger bar
+		rect(alpha, 48, 15, 3, 11, 255); // the hook
+		const mask = itemMask(alpha, W, H);
+		expect(mask[27 * W + 42]).toBe(1);
+		expect(mask[18 * W + 49]).toBe(1);
+	});
+
+	it('drops a large soft haze next to the item, and keeps a small soft part', () => {
+		const alpha = blank();
+		rect(alpha, 40, 30, 40, 50, 255); // the item, 2000 px
+		rect(alpha, 5, 30, 35, 50, 180); // haze, 1750 px
+		rect(alpha, 55, 25, 8, 5, 200); // a small soft part on top, 40 px
+		const mask = itemMask(alpha, W, H);
+		expect(mask[50 * W + 10]).toBe(0);
+		expect(mask[27 * W + 58]).toBe(1);
+		expect(mask[50 * W + 60]).toBe(1);
+	});
+
+	it('fills a see-through patch inside the item', () => {
+		const alpha = blank();
+		rect(alpha, 20, 20, 60, 60, 255);
+		rect(alpha, 40, 40, 20, 20, 200);
+		expect(itemMask(alpha, W, H)[50 * W + 50]).toBe(1);
 	});
 });

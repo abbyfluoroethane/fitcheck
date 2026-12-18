@@ -137,3 +137,5 @@ What changed from the plan above:
 - The browser cache stays as it was: `private, no-cache` with an ETag. A rebuilt photo has a new ETag, so the browser loads it on its next request. No `?v=` on the address is needed for the rebuild.
 - The rebuild runs in batches of 5 with a 2 s pause. It starts the first time `getServices` is called (`services.ts`), so tests never start it.
 - In the viewer, "Show original" switches to the uploaded photo. It goes back to the cleaned photo each time the viewer opens.
+- Studio version 2 (beta.12) changes the mask clean-up. rembg kept a door frame joined to a shirt through the hanger hook, and a haze of bedding (alpha 128–250) fused to a skirt. Now the item is the solid pixels (alpha 245 and up), without thin solid lines that reach the edge of the photo. Holes inside it are filled. Soft parts (alpha 128–244) that touch it stay only when they are small (5% of the item at most): a hanger stays, a haze goes. The soft edge kept around the item is 3 px of the 512 px mask.
+- A better rembg model (BiRefNet) would avoid most of this, but it needs more than the 2.2 GB that is free on the server. The kernel killed it twice.

@@ -12,7 +12,7 @@
 import sharp, { type Sharp } from 'sharp';
 
 /** Bump this when the output of makeStudio changes. Older photos are then made again. */
-export const STUDIO_VERSION = 1;
+export const STUDIO_VERSION = 2;
 
 /** The canvas of a studio image (3:4). */
 export const STUDIO_WIDTH = 1600;
@@ -31,6 +31,25 @@ const SHADOW_OFFSET = 25;
 const MASK_SIZE = 512;
 /** A part of the mask is kept when it is at least this share of the largest part. */
 const KEEP_PART_SHARE = 0.03;
+/**
+ * Alpha from this up is solid: the item itself. rembg leaves some background as a haze of
+ * alpha 128–250 next to the item (bedding, a wall). Only solid pixels make the item.
+ */
+const SOLID_ALPHA = 245;
+/** The soft edge kept around the item, in px of the mask copy (about 0.6%). */
+const SOFT_EDGE = 3;
+/**
+ * Solid lines thinner than 2 × this + 1 px (in the mask copy) that reach the edge of the
+ * photo are background: a door frame, a rail. A hanger is thin too, but it stays inside.
+ */
+const THIN_RADIUS = 4;
+/** Alpha from this up, under SOLID_ALPHA, is soft: a hanger, sheer fabric, or haze. */
+const SOFT_ALPHA = 128;
+/**
+ * A soft part that touches the item is kept when it is at most this share of the item: a
+ * hanger is small, the haze of a bed or a wall is large.
+ */
+const SOFT_PART_SHARE = 0.05;
 /** Alpha under this is background, for the color reference. */
 const BACKGROUND_ALPHA = 8;
 /** Below this share of reference pixels, the color step is skipped. */
@@ -92,6 +111,18 @@ export function colorCorrection(
  * size. `mask` holds 1 for set pixels. Returns a new mask with 1 for kept pixels.
  */
 export function keepMainParts(mask: Uint8Array, width: number, height: number): Uint8Array {
+	const { labels, sizes } = labelParts(mask, width, height);
+	const largest = Math.max(0, ...sizes);
+	const keep = sizes.map((size) => size > 0 && size >= largest * KEEP_PART_SHARE);
+	return mask.map((_, i) => (labels[i] && keep[labels[i]] ? 1 : 0));
+}
+
+/** Labels the 8-connected parts of a mask. Label 0 is unset. `sizes[label]` is its size. */
+function labelParts(
+	mask: Uint8Array,
+	width: number,
+	height: number
+): { labels: Int32Array; sizes: number[] } {
 	const labels = new Int32Array(width * height);
 	const sizes: number[] = [0];
 	const stack: number[] = [];
@@ -122,26 +153,147 @@ export function keepMainParts(mask: Uint8Array, width: number, height: number): 
 		}
 		sizes.push(size);
 	}
-	const largest = Math.max(0, ...sizes);
-	const keep = sizes.map((size) => size > 0 && size >= largest * KEEP_PART_SHARE);
-	const out = new Uint8Array(mask.length);
-	for (let i = 0; i < out.length; i++) out[i] = labels[i] && keep[labels[i]] ? 1 : 0;
+	return { labels, sizes };
+}
+
+/** Sets the unset pixels that the border cannot reach: the holes inside a part. */
+export function fillHoles(mask: Uint8Array, width: number, height: number): Uint8Array {
+	const outside = new Uint8Array(mask.length);
+	const stack: number[] = [];
+	const seed = (index: number) => {
+		if (!mask[index] && !outside[index]) {
+			outside[index] = 1;
+			stack.push(index);
+		}
+	};
+	for (let x = 0; x < width; x++) {
+		seed(x);
+		seed((height - 1) * width + x);
+	}
+	for (let y = 0; y < height; y++) {
+		seed(y * width);
+		seed(y * width + width - 1);
+	}
+	while (stack.length) {
+		const index = stack.pop()!;
+		const x = index % width;
+		const y = (index - x) / width;
+		if (x > 0) seed(index - 1);
+		if (x < width - 1) seed(index + 1);
+		if (y > 0) seed(index - width);
+		if (y < height - 1) seed(index + width);
+	}
+	return outside.map((value) => (value ? 0 : 1));
+}
+
+/**
+ * The item in an alpha mask (one byte per pixel), as 1 for item pixels:
+ * 1. The solid pixels, without thin lines that reach the edge of the photo (a door frame).
+ * 2. The largest solid part, and every solid part of KEEP_PART_SHARE of it.
+ * 3. The holes inside it, so a slightly see-through patch stays.
+ * 4. The soft parts that touch it and are small (a hanger). Large ones are haze.
+ */
+export function itemMask(alpha: Uint8Array, width: number, height: number): Uint8Array {
+	let solid: Uint8Array = alpha.map((value) => (value >= SOLID_ALPHA ? 1 : 0));
+	solid = dropThinEdgeLines(solid, width, height, THIN_RADIUS);
+	const core = fillHoles(keepMainParts(solid, width, height), width, height);
+	let coreSize = 0;
+	for (const value of core) coreSize += value;
+	if (coreSize === 0) return core;
+
+	let soft: Uint8Array = alpha.map((value, i) => (value >= SOFT_ALPHA && !core[i] ? 1 : 0));
+	soft = dropThinEdgeLines(soft, width, height, THIN_RADIUS);
+	const { labels, sizes } = labelParts(soft, width, height);
+	const touching = new Set<number>();
+	const near = dilate(core, width, height, 1);
+	for (let i = 0; i < labels.length; i++) if (labels[i] && near[i]) touching.add(labels[i]);
+	const out = core.slice();
+	for (let i = 0; i < labels.length; i++) {
+		const label = labels[i];
+		if (label && touching.has(label) && sizes[label] <= coreSize * SOFT_PART_SHARE) out[i] = 1;
+	}
 	return out;
 }
 
-/** Grows a mask by `radius` pixels (square). Keeps the soft edge of a kept part. */
-function dilate(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
-	const out = new Uint8Array(mask.length);
+/**
+ * Grows a mask by `radius` pixels (a square). Two passes: along the rows, then along the
+ * columns. Each pass sweeps both ways and tracks the distance to the last set pixel.
+ */
+export function dilate(
+	mask: Uint8Array,
+	width: number,
+	height: number,
+	radius: number
+): Uint8Array {
+	const pass = (
+		input: Uint8Array,
+		lines: number,
+		length: number,
+		at: (line: number, step: number) => number
+	) => {
+		const output = new Uint8Array(input.length);
+		for (let line = 0; line < lines; line++) {
+			let since = Infinity;
+			for (let step = 0; step < length; step++) {
+				since = input[at(line, step)] ? 0 : since + 1;
+				if (since <= radius) output[at(line, step)] = 1;
+			}
+			since = Infinity;
+			for (let step = length - 1; step >= 0; step--) {
+				since = input[at(line, step)] ? 0 : since + 1;
+				if (since <= radius) output[at(line, step)] = 1;
+			}
+		}
+		return output;
+	};
+	const rows = pass(mask, height, width, (y, x) => y * width + x);
+	return pass(rows, width, height, (x, y) => y * width + x);
+}
+
+/** Shrinks a mask by `radius` pixels (a square). Outside the image counts as set. */
+function erode(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+	const inverse = mask.map((value) => (value ? 0 : 1));
+	return dilate(inverse, width, height, radius).map((value) => (value ? 0 : 1));
+}
+
+/**
+ * Removes thin lines that reach the edge of the image: the pixels of `mask` that an opening
+ * with `radius` removes, and that connect to the border through such pixels.
+ */
+export function dropThinEdgeLines(
+	mask: Uint8Array,
+	width: number,
+	height: number,
+	radius: number
+): Uint8Array {
+	const thick = dilate(erode(mask, width, height, radius), width, height, radius);
+	const thin = mask.map((value, i) => (value && !thick[i] ? 1 : 0));
+	const out = mask.slice();
+	const stack: number[] = [];
+	const seed = (index: number) => {
+		if (thin[index] && out[index]) {
+			out[index] = 0;
+			stack.push(index);
+		}
+	};
+	for (let x = 0; x < width; x++) {
+		seed(x);
+		seed((height - 1) * width + x);
+	}
 	for (let y = 0; y < height; y++) {
-		for (let x = 0; x < width; x++) {
-			if (!mask[y * width + x]) continue;
-			for (let dy = -radius; dy <= radius; dy++) {
-				const ny = y + dy;
-				if (ny < 0 || ny >= height) continue;
-				for (let dx = -radius; dx <= radius; dx++) {
-					const nx = x + dx;
-					if (nx >= 0 && nx < width) out[ny * width + nx] = 1;
-				}
+		seed(y * width);
+		seed(y * width + width - 1);
+	}
+	while (stack.length) {
+		const index = stack.pop()!;
+		const x = index % width;
+		const y = (index - x) / width;
+		for (let dy = -1; dy <= 1; dy++) {
+			const ny = y + dy;
+			if (ny < 0 || ny >= height) continue;
+			for (let dx = -1; dx <= 1; dx++) {
+				const nx = x + dx;
+				if (nx >= 0 && nx < width) seed(ny * width + nx);
 			}
 		}
 	}
@@ -230,9 +382,7 @@ export async function makeStudio(original: Buffer, cutout: Buffer | null): Promi
 		.resize(mw, mh, { fit: 'fill' })
 		.raw()
 		.toBuffer();
-	const solid = new Uint8Array(mw * mh);
-	for (let i = 0; i < solid.length; i++) solid[i] = smallAlpha[i] >= 128 ? 1 : 0;
-	const kept = keepMainParts(solid, mw, mh);
+	const kept = itemMask(smallAlpha, mw, mh);
 	let any = false;
 	let minX = mw;
 	let minY = mh;
@@ -249,7 +399,7 @@ export async function makeStudio(original: Buffer, cutout: Buffer | null): Promi
 		if (y > maxY) maxY = y;
 	}
 	if (!any) return studioWithoutCutout(original);
-	const keep = dilate(kept, mw, mh, 2);
+	const keep = dilate(kept, mw, mh, SOFT_EDGE);
 
 	// 2. Color reference: the original where the cleaned alpha is background.
 	const refAlpha = await sharp(cutout)
@@ -278,7 +428,7 @@ export async function makeStudio(original: Buffer, cutout: Buffer | null): Promi
 	);
 
 	// 3. Crop to the kept parts, with a small margin for the soft edge.
-	const margin = 3;
+	const margin = SOFT_EDGE + 1;
 	const left = clamp(Math.floor((minX - margin) / maskScale), 0, width - 1);
 	const top = clamp(Math.floor((minY - margin) / maskScale), 0, height - 1);
 	const right = clamp(Math.ceil((maxX + 1 + margin) / maskScale), left + 1, width);
