@@ -19,16 +19,16 @@
 			>
 				<span
 					class={cn(
-						'flex aspect-square items-center justify-center overflow-hidden rounded-lg border bg-muted text-muted-foreground',
+						'flex aspect-square items-center justify-center overflow-hidden rounded-lg border bg-photo-tile text-muted-foreground',
 						!category.coverPhotoId && 'border-dashed border-muted-foreground/35'
 					)}
 				>
 					{#if category.coverPhotoId}
 						<img
-							src={photoUrl(category.coverPhotoId, 'thumb')}
+							src={photoUrl(category.coverPhotoId, 'sm')}
 							alt=""
 							loading="lazy"
-							class="size-full object-cover transition-[filter] group-hover/tile:brightness-95"
+							class="size-full object-contain transition-[filter] group-hover/tile:brightness-95"
 						/>
 					{:else}
 						<CategoryIcon category={category.category} class="size-5 opacity-70" />

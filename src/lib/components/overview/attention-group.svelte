@@ -16,14 +16,14 @@
 			<Item.Media class="flex shrink-0 -space-x-3" aria-hidden="true">
 				{#each group.items as item (item.id)}
 					<span
-						class="flex size-10 items-center justify-center overflow-hidden rounded-md bg-muted text-muted-foreground ring-2 ring-background"
+						class="flex size-10 items-center justify-center overflow-hidden rounded-md bg-photo-tile text-muted-foreground ring-2 ring-background"
 					>
 						{#if item.primaryPhotoId}
 							<img
-								src={photoUrl(item.primaryPhotoId, 'thumb')}
+								src={photoUrl(item.primaryPhotoId, 'sm')}
 								alt=""
 								loading="lazy"
-								class="size-full object-cover"
+								class="size-full object-contain"
 							/>
 						{:else}
 							<CategoryIcon category={item.category} class="size-4" />

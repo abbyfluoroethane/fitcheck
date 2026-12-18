@@ -9,13 +9,16 @@
 //   <itemId>/<photoId>.cutout.png       the upload with its background removed (optional)
 //   <itemId>/<photoId>.thumb.jpg        longest side THUMB_SIZE px
 //   <itemId>/<photoId>.mcp.jpg          longest side MCP_SIZE px
+//   <itemId>/<photoId>.<sm|md|lg>.webp  the studio image, longest side SM, MD and LG px
 //
-// The thumb and mcp copies come from the cutout when there is one, else from the original.
+// Every copy comes from the studio image (photos/studio.ts): cropped, color corrected, with a
+// shadow when there is a cutout. The WebP copies keep the transparency. The JPEG copies are
+// flattened onto the light tile color. The original and the cutout never change.
 // A service belongs to one user: a photo of another user's item acts as an unknown photo.
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lt } from 'drizzle-orm';
 import { ulid } from 'ulid';
 import type { Photo, PhotoVariant } from '../shared/types';
 import type { Db } from './db';
@@ -25,10 +28,22 @@ import { NotFoundError, ValidationError } from './errors';
 import { columnsFor, renderContactSheet } from './photos/contact-sheet';
 import type { BackgroundRemover } from './photos/background';
 import { fetchPublicImage, type ImageFetcher } from './photos/fetch-url';
-import { contentTypeForExt, detectFormat, makeJpegCopy } from './photos/image';
+import { contentTypeForExt, detectFormat, makeJpegCopy, makeWebpCopy } from './photos/image';
+import { STUDIO_VERSION, TILE_LIGHT, makeStudio } from './photos/studio';
 
 export const THUMB_SIZE = 400;
 export const MCP_SIZE = 1024;
+/** Longest sides of the WebP copies of the studio image. */
+export const WEBP_SIZES = { sm: 480, md: 960, lg: 2133 } as const;
+type WebpVariant = keyof typeof WEBP_SIZES;
+const WEBP_VARIANTS = Object.keys(WEBP_SIZES) as WebpVariant[];
+/** The copy that the route serves for a WebP size until the photo is made again. */
+const STALE_FALLBACK: Record<WebpVariant, 'thumb' | 'mcp'> = { sm: 'thumb', md: 'mcp', lg: 'mcp' };
+
+/** The path of a WebP copy, next to the thumb. */
+export function webpPath(row: Pick<PhotoRow, 'itemId' | 'id'>, variant: WebpVariant): string {
+	return `${row.itemId}/${row.id}.${variant}.webp`;
+}
 /** Largest upload that the service accepts, in bytes. */
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const CONTACT_SHEET_MAX_ITEMS = 20;
@@ -160,6 +175,38 @@ export interface PhotoServiceOptions {
 const THUMB_QUALITY = 80;
 const MCP_QUALITY = 85;
 
+/** The copies of a photo, made from its studio image. */
+interface Copies {
+	thumb: Buffer;
+	mcp: Buffer;
+	webp: Record<WebpVariant, Buffer>;
+}
+
+/** Makes the studio image of a photo and every copy of it. */
+export async function makeCopies(original: Buffer, cutout: Buffer | null): Promise<Copies> {
+	const studio = await makeStudio(original, cutout);
+	const [thumb, mcp, sm, md, lg] = await Promise.all([
+		makeJpegCopy(studio, THUMB_SIZE, THUMB_QUALITY, TILE_LIGHT),
+		makeJpegCopy(studio, MCP_SIZE, MCP_QUALITY, TILE_LIGHT),
+		makeWebpCopy(studio, WEBP_SIZES.sm, 82),
+		makeWebpCopy(studio, WEBP_SIZES.md, 82),
+		makeWebpCopy(studio, WEBP_SIZES.lg, 85)
+	]);
+	return { thumb, mcp, webp: { sm, md, lg } };
+}
+
+/** The files to write for the copies of a row. */
+function copyFiles(row: PhotoRow, copies: Copies): [string, Buffer][] {
+	return [
+		[row.thumbPath, copies.thumb],
+		[row.mcpPath, copies.mcp],
+		...WEBP_VARIANTS.map((variant): [string, Buffer] => [
+			webpPath(row, variant),
+			copies.webp[variant]
+		])
+	];
+}
+
 function toPhoto(row: PhotoRow): Photo {
 	return {
 		id: row.id,
@@ -172,6 +219,59 @@ function toPhoto(row: PhotoRow): Photo {
 
 function isMissingFile(err: unknown): boolean {
 	return (err as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+}
+
+/**
+ * Makes the copies of up to `limit` photos again whose studio version is older than
+ * STUDIO_VERSION, for every user, one at a time. It does not call the background remover: it
+ * uses the cutout on disk. A photo that fails is logged and marked as done, so it cannot stop
+ * the next ones. Returns how many photos it looked at. 0 means nothing is left.
+ */
+export async function rebuildStalePhotos(
+	db: Db,
+	photosDir: string,
+	limit: number
+): Promise<number> {
+	const root = path.resolve(photosDir);
+	const inRoot = (relative: string): string | null => {
+		const absolute = path.resolve(root, relative);
+		const inside = path.relative(root, absolute);
+		return !inside || inside.startsWith('..') || path.isAbsolute(inside) ? null : absolute;
+	};
+	const read = async (relative: string | null): Promise<Buffer | null> => {
+		const absolute = relative ? inRoot(relative) : null;
+		if (!absolute) return null;
+		return fs.readFile(absolute).catch((err) => {
+			if (isMissingFile(err)) return null;
+			throw err;
+		});
+	};
+	const rows = db
+		.select()
+		.from(photo)
+		.where(lt(photo.studioVersion, STUDIO_VERSION))
+		.orderBy(desc(photo.isPrimary), asc(photo.createdAt))
+		.limit(limit)
+		.all();
+	for (const row of rows) {
+		try {
+			const original = await read(row.originalPath);
+			if (!original) throw new Error(`The original ${row.originalPath} is missing.`);
+			const cutout = await read(row.cutoutPath);
+			const copies = await makeCopies(original, cutout);
+			for (const [relative, bytes] of copyFiles(row, copies)) {
+				const absolute = inRoot(relative);
+				if (absolute) await fs.writeFile(absolute, bytes);
+			}
+		} catch (err) {
+			console.error(
+				`Could not make the studio copies of photo ${row.id}. It keeps its old copies.`,
+				err
+			);
+		}
+		db.update(photo).set({ studioVersion: STUDIO_VERSION }).where(eq(photo.id, row.id)).run();
+	}
+	return rows.length;
 }
 
 /** Makes the photo service of one user on a database and a photo directory. */
@@ -265,12 +365,6 @@ export function createPhotoService(
 		}
 	};
 
-	const makeCopies = (source: Buffer) =>
-		Promise.all([
-			makeJpegCopy(source, THUMB_SIZE, THUMB_QUALITY),
-			makeJpegCopy(source, MCP_SIZE, MCP_QUALITY)
-		]);
-
 	/** The cutout of an upload, or null when there is no remover or it fails. */
 	const tryRemove = async (data: Buffer): Promise<Buffer | null> => {
 		if (!remover) return null;
@@ -284,18 +378,24 @@ export function createPhotoService(
 		}
 	};
 
-	/** Writes new copies of a photo from `source`, and the cutout when it is given. */
-	const rewrite = async (row: PhotoRow, source: Buffer, cutoutPath: string | null) => {
-		const [thumb, mcp] = await makeCopies(source);
-		const writes: [string, Buffer][] = [
-			[row.thumbPath, thumb],
-			[row.mcpPath, mcp]
-		];
-		if (cutoutPath) writes.push([cutoutPath, source]);
+	/**
+	 * Writes new copies of a photo from its original and `cutout`, and the cutout file when
+	 * `cutoutPath` is given. Marks the photo as made with the current studio version.
+	 */
+	const rewrite = async (
+		row: PhotoRow,
+		original: Buffer,
+		cutout: Buffer | null,
+		cutoutPath: string | null
+	) => {
+		const copies = await makeCopies(original, cutout);
+		const writes = copyFiles(row, copies);
+		if (cutoutPath && cutout) writes.push([cutoutPath, cutout]);
 		for (const [relative, bytes] of writes) {
 			const absolute = resolveStored(relative);
 			if (absolute) await fs.writeFile(absolute, bytes);
 		}
+		db.update(photo).set({ studioVersion: STUDIO_VERSION }).where(eq(photo.id, row.id)).run();
 	};
 
 	return {
@@ -305,7 +405,7 @@ export function createPhotoService(
 
 			const format = await detectFormat(data);
 			const cutout = saveOptions.removeBackground === false ? null : await tryRemove(data);
-			const [thumb, mcp] = await makeCopies(cutout ?? data);
+			const copies = await makeCopies(data, cutout);
 
 			const id = ulid();
 			const row: PhotoRow = {
@@ -316,13 +416,10 @@ export function createPhotoService(
 				mcpPath: `${itemId}/${id}.mcp.jpg`,
 				cutoutPath: cutout ? `${itemId}/${id}.cutout.png` : null,
 				isPrimary: false,
+				studioVersion: STUDIO_VERSION,
 				createdAt: new Date().toISOString()
 			};
-			const files: [string, Buffer][] = [
-				[row.originalPath, data],
-				[row.thumbPath, thumb],
-				[row.mcpPath, mcp]
-			];
+			const files: [string, Buffer][] = [[row.originalPath, data], ...copyFiles(row, copies)];
 			if (cutout && row.cutoutPath) files.push([row.cutoutPath, cutout]);
 
 			const paths = files.map(([relative]) => relative);
@@ -377,7 +474,7 @@ export function createPhotoService(
 				]);
 			}
 			const cutoutPath = row.cutoutPath ?? `${row.itemId}/${row.id}.cutout.png`;
-			await rewrite(row, cutout, cutoutPath);
+			await rewrite(row, original, cutout, cutoutPath);
 			db.update(photo).set({ cutoutPath }).where(eq(photo.id, row.id)).run();
 			return toPhoto({ ...row, cutoutPath });
 		},
@@ -387,7 +484,7 @@ export function createPhotoService(
 			if (!row.cutoutPath) return toPhoto(row);
 			const original = await readFileOrNull(row.originalPath);
 			if (!original) throw new NotFoundError('photo', photoId);
-			await rewrite(row, original, null);
+			await rewrite(row, original, null, null);
 			db.update(photo).set({ cutoutPath: null }).where(eq(photo.id, row.id)).run();
 			await removeFiles([row.cutoutPath]);
 			return toPhoto({ ...row, cutoutPath: null });
@@ -431,9 +528,13 @@ export function createPhotoService(
 				return target;
 			});
 			await removeFiles(
-				[removed.originalPath, removed.thumbPath, removed.mcpPath, removed.cutoutPath].filter(
-					(entry): entry is string => entry !== null
-				)
+				[
+					removed.originalPath,
+					removed.thumbPath,
+					removed.mcpPath,
+					removed.cutoutPath,
+					...WEBP_VARIANTS.map((variant) => webpPath(removed, variant))
+				].filter((entry): entry is string => entry !== null)
 			);
 			// Remove the item directory when it is empty. A directory with files stays.
 			await fs.rmdir(path.join(root, removed.itemId)).catch(() => undefined);
@@ -442,23 +543,33 @@ export function createPhotoService(
 		async getFile(photoId, variant) {
 			const row = findPhoto(photoId);
 			if (!row) return null;
-			const relative =
-				variant === 'original'
+			const pathOf = (name: PhotoVariant): string =>
+				name === 'original'
 					? row.originalPath
-					: variant === 'thumb'
+					: name === 'thumb'
 						? row.thumbPath
-						: row.mcpPath;
-			const absolute = resolveStored(relative);
-			if (!absolute) return null;
-			try {
-				const stat = await fs.stat(absolute);
-				if (!stat.isFile()) return null;
-				const ext = path.extname(absolute).slice(1);
-				return { path: absolute, contentType: contentTypeForExt(ext), size: stat.size };
-			} catch (err) {
-				if (isMissingFile(err)) return null;
-				throw err;
+						: name === 'mcp'
+							? row.mcpPath
+							: webpPath(row, name);
+			const fileOf = async (name: PhotoVariant): Promise<PhotoFile | null> => {
+				const absolute = resolveStored(pathOf(name));
+				if (!absolute) return null;
+				try {
+					const stat = await fs.stat(absolute);
+					if (!stat.isFile()) return null;
+					const ext = path.extname(absolute).slice(1);
+					return { path: absolute, contentType: contentTypeForExt(ext), size: stat.size };
+				} catch (err) {
+					if (isMissingFile(err)) return null;
+					throw err;
+				}
+			};
+			const file = await fileOf(variant);
+			// A photo that is not made again yet has no WebP copies. Serve its old JPEG.
+			if (!file && variant in STALE_FALLBACK) {
+				return fileOf(STALE_FALLBACK[variant as WebpVariant]);
 			}
+			return file;
 		},
 
 		async readMcpJpeg(itemId) {

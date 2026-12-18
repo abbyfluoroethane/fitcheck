@@ -5,14 +5,17 @@ import sharp from 'sharp';
 import { ulid } from 'ulid';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from './db';
-import { item } from './db/schema';
+import { item, photo as photoTable } from './db/schema';
+import { STUDIO_VERSION } from './photos/studio';
 import { NotFoundError, ValidationError } from './errors';
 import {
 	CONTACT_SHEET_MAX_ITEMS,
 	MAX_UPLOAD_BYTES,
 	MCP_SIZE,
 	THUMB_SIZE,
+	WEBP_SIZES,
 	createPhotoService,
+	rebuildStalePhotos,
 	type PhotoService
 } from './photos';
 import { sheetSize } from './photos/contact-sheet';
@@ -77,7 +80,7 @@ afterEach(async () => {
 });
 
 describe('save', () => {
-	it('writes the original, the thumb and the mcp copy at the documented paths', async () => {
+	it('writes the original and every copy at the documented paths', async () => {
 		const itemId = addItem();
 		const original = await image(3000, 2000);
 		const photo = await photos.save(itemId, original);
@@ -93,7 +96,13 @@ describe('save', () => {
 		const mcp = await sharp(mcpPath).metadata();
 		expect(mcp.format).toBe('jpeg');
 		expect(Math.max(mcp.width, mcp.height)).toBe(MCP_SIZE);
-		expect(mcp.width / mcp.height).toBeCloseTo(1.5, 1);
+		// The studio step crops a photo without a cutout to 3:4.
+		expect(mcp.width / mcp.height).toBeCloseTo(0.75, 2);
+		for (const [variant, size] of Object.entries(WEBP_SIZES)) {
+			const webp = await sharp(path.join(dir, itemId, `${photo.id}.${variant}.webp`)).metadata();
+			expect(webp.format).toBe('webp');
+			expect(Math.max(webp.width, webp.height)).toBeLessThanOrEqual(size);
+		}
 	});
 
 	it('keeps a PNG original with its extension and puts white under transparent parts', async () => {
@@ -113,8 +122,9 @@ describe('save', () => {
 		const photo = await photos.save(itemId, await image(120, 90));
 		const thumb = await sharp(path.join(dir, itemId, `${photo.id}.thumb.jpg`)).metadata();
 		const mcp = await sharp(path.join(dir, itemId, `${photo.id}.mcp.jpg`)).metadata();
-		expect([thumb.width, thumb.height]).toEqual([120, 90]);
-		expect([mcp.width, mcp.height]).toEqual([120, 90]);
+		// Cropped to 3:4 from the centre, and no larger.
+		expect([thumb.width, thumb.height]).toEqual([68, 90]);
+		expect([mcp.width, mcp.height]).toEqual([68, 90]);
 	});
 
 	it('follows the EXIF orientation and strips the metadata', async () => {
@@ -129,7 +139,8 @@ describe('save', () => {
 
 		const photo = await photos.save(itemId, rotated);
 		const mcp = await sharp(path.join(dir, itemId, `${photo.id}.mcp.jpg`)).metadata();
-		expect([mcp.width, mcp.height]).toEqual([300, 600]);
+		// 300 x 600 after the rotation, then cropped to 3:4 from the centre.
+		expect([mcp.width, mcp.height]).toEqual([300, 400]);
 		expect(mcp.orientation).toBeUndefined();
 		expect(mcp.exif).toBeUndefined();
 	});
@@ -194,12 +205,19 @@ describe('setPrimary and remove', () => {
 		expect(await photos.list(itemId)).toEqual([]);
 	});
 
-	it('remove deletes the three files and tolerates a missing file', async () => {
+	it('remove deletes every file and tolerates a missing file', async () => {
 		const itemId = addItem();
 		const photo = await photos.save(itemId, await image(50, 50));
 		const files = (await fs.readdir(path.join(dir, itemId))).sort();
 		expect(files).toEqual(
-			[`${photo.id}.mcp.jpg`, `${photo.id}.original.jpg`, `${photo.id}.thumb.jpg`].sort()
+			[
+				`${photo.id}.mcp.jpg`,
+				`${photo.id}.original.jpg`,
+				`${photo.id}.thumb.jpg`,
+				`${photo.id}.sm.webp`,
+				`${photo.id}.md.webp`,
+				`${photo.id}.lg.webp`
+			].sort()
 		);
 		await fs.rm(path.join(dir, itemId, `${photo.id}.thumb.jpg`));
 
@@ -365,7 +383,7 @@ describe('background removal', () => {
 		}
 	});
 
-	it('saves a cutout and makes the copies from it on a white background', async () => {
+	it('saves a cutout and makes the copies from it on the tile color', async () => {
 		const calls: Buffer[] = [];
 		const service = createPhotoService(db, dir, OWNER, { backgroundRemover: fakeRemover(calls) });
 		const itemId = addItem();
@@ -376,8 +394,55 @@ describe('background removal', () => {
 		const thumb = await sharp(path.join(dir, itemId, `${photo.id}.thumb.jpg`))
 			.raw()
 			.toBuffer({ resolveWithObject: true });
-		// The left half was transparent, so it is white now. The original was red there.
-		expect([...thumb.data.subarray(0, 3)].every((value) => value > 240)).toBe(true);
+		// The corner is outside the item, so it is the light tile color (#f3f1f7), not red.
+		const [r, g, b] = thumb.data.subarray(0, 3);
+		expect(Math.abs(r - 0xf3)).toBeLessThan(6);
+		expect(Math.abs(g - 0xf1)).toBeLessThan(6);
+		expect(Math.abs(b - 0xf7)).toBeLessThan(6);
+		// The item (blue) fills the middle.
+		const mid =
+			(Math.floor(thumb.info.height / 2) * thumb.info.width + Math.floor(thumb.info.width / 2)) * 3;
+		expect(thumb.data[mid + 2]).toBeGreaterThan(200);
+		expect(thumb.data[mid]).toBeLessThan(60);
+		// The WebP copy keeps the transparency.
+		const sm = await sharp(path.join(dir, itemId, `${photo.id}.sm.webp`)).metadata();
+		expect(sm.hasAlpha).toBe(true);
+	});
+
+	it('serves the old JPEG for a WebP size until the photo is made again', async () => {
+		const itemId = addItem();
+		const photo = await photos.save(itemId, await image(300, 400));
+		await fs.rm(path.join(dir, itemId, `${photo.id}.sm.webp`));
+		await fs.rm(path.join(dir, itemId, `${photo.id}.md.webp`));
+		expect((await photos.getFile(photo.id, 'sm'))?.path).toMatch(/\.thumb\.jpg$/);
+		expect((await photos.getFile(photo.id, 'md'))?.path).toMatch(/\.mcp\.jpg$/);
+		expect((await photos.getFile(photo.id, 'lg'))?.path).toMatch(/\.lg\.webp$/);
+	});
+
+	it('rebuildStalePhotos makes the copies of older photos again, and only once', async () => {
+		const itemId = addItem();
+		const first = await photos.save(itemId, await image(300, 400));
+		const second = await photos.save(itemId, await image(300, 400));
+		const broken = await photos.save(itemId, await image(300, 400));
+		db.update(photoTable).set({ studioVersion: 0 }).run();
+		await fs.rm(path.join(dir, itemId, `${first.id}.sm.webp`));
+		await fs.rm(path.join(dir, itemId, `${broken.id}.original.jpg`));
+
+		const quiet = console.error;
+		const errors: unknown[] = [];
+		console.error = (...args: unknown[]) => errors.push(args);
+		try {
+			expect(await rebuildStalePhotos(db, dir, 2)).toBe(2);
+			expect(await rebuildStalePhotos(db, dir, 2)).toBe(1);
+			expect(await rebuildStalePhotos(db, dir, 2)).toBe(0);
+		} finally {
+			console.error = quiet;
+		}
+		expect(errors).toHaveLength(1);
+		expect(await exists(path.join(dir, itemId, `${first.id}.sm.webp`))).toBe(true);
+		const versions = db.select({ v: photoTable.studioVersion }).from(photoTable).all();
+		expect(versions.every((row) => row.v === STUDIO_VERSION)).toBe(true);
+		expect(second.id).toBeTruthy();
 	});
 
 	it('keeps the background when the remover fails or the caller says no', async () => {

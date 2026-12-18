@@ -23,6 +23,8 @@
 	--secondary: oklch(0.962 0.012 300);
 	--secondary-foreground: oklch(0.243 0.03 284);
 	--muted: oklch(0.962 0.01 300);
+	/* Behind every photo. The studio images are transparent, so it shows around the item. */
+	--photo-tile: oklch(0.965 0.012 305);
 	--muted-foreground: oklch(0.52 0.03 290);
 	--accent: oklch(0.94 0.035 303);
 	--accent-foreground: oklch(0.243 0.03 284);
@@ -58,6 +60,7 @@
 	--secondary: oklch(0.29 0.03 288);
 	--secondary-foreground: oklch(0.96 0.008 300);
 	--muted: oklch(0.28 0.028 288);
+	--photo-tile: oklch(0.27 0.02 290);
 	--muted-foreground: oklch(0.72 0.025 295);
 	--accent: oklch(0.787 0.119 305 / 16%);
 	--accent-foreground: oklch(0.96 0.01 300);
@@ -95,6 +98,7 @@
 	--color-chart-3: var(--chart-3);
 	--color-chart-2: var(--chart-2);
 	--color-chart-1: var(--chart-1);
+	--color-photo-tile: var(--photo-tile);
 	--color-ring: var(--ring);
 	--color-input: var(--input);
 	--color-border: var(--border);

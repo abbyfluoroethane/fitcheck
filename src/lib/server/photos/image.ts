@@ -55,16 +55,36 @@ export async function detectFormat(data: Buffer): Promise<{ ext: string; content
 
 /**
  * Makes a JPEG copy that fits inside `size` x `size`. It follows the EXIF orientation, does not
- * enlarge a small image, puts white under transparent parts and carries no metadata.
- * Throws ValidationError when sharp cannot decode the image.
+ * enlarge a small image, puts `background` (default white) under transparent parts and carries
+ * no metadata. Throws ValidationError when sharp cannot decode the image.
  */
-export async function makeJpegCopy(data: Buffer, size: number, quality: number): Promise<Buffer> {
+export async function makeJpegCopy(
+	data: Buffer,
+	size: number,
+	quality: number,
+	background = '#ffffff'
+): Promise<Buffer> {
 	try {
 		return await sharp(data, { failOn: 'error' })
 			.rotate()
 			.resize(size, size, { fit: 'inside', withoutEnlargement: true })
-			.flatten({ background: '#ffffff' })
+			.flatten({ background })
 			.jpeg({ quality, mozjpeg: true })
+			.toBuffer();
+	} catch {
+		throw notAnImage();
+	}
+}
+
+/**
+ * Makes a WebP copy that fits inside `size` x `size` and keeps the transparency. It does not
+ * enlarge a small image and carries no metadata.
+ */
+export async function makeWebpCopy(data: Buffer, size: number, quality: number): Promise<Buffer> {
+	try {
+		return await sharp(data, { failOn: 'error' })
+			.resize(size, size, { fit: 'inside', withoutEnlargement: true })
+			.webp({ quality, alphaQuality: 90, effort: 4 })
 			.toBuffer();
 	} catch {
 		throw notAnImage();

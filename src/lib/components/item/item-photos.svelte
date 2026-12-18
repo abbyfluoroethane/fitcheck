@@ -28,6 +28,11 @@
 
 	let chosenId = $state<string | null>(null);
 	let viewerOpen = $state(false);
+	/** The viewer shows the uploaded photo in place of the studio image. Resets on open. */
+	let showOriginal = $state(false);
+	$effect(() => {
+		if (viewerOpen) showOriginal = false;
+	});
 	let removeOpen = $state(false);
 	let uploading = $state(false);
 	let removing = $state(false);
@@ -130,12 +135,14 @@
 						}}
 					>
 						<span
-							class="flex aspect-3/4 max-h-[60svh] w-full items-center justify-center overflow-hidden rounded-lg border bg-muted lg:max-h-none"
+							class="flex aspect-3/4 max-h-[60svh] w-full items-center justify-center overflow-hidden rounded-lg border bg-photo-tile lg:max-h-none"
 						>
 							{#key `${photo.id}:${photo.id === shown.id ? version : 0}`}
+								{@const query = photo.id === shown.id && version ? `?v=${version}` : ''}
 								<img
-									src={photoUrl(photo.id, 'mcp') +
-										(photo.id === shown.id && version ? `?v=${version}` : '')}
+									src={photoUrl(photo.id, 'md') + query}
+									srcset={`${photoUrl(photo.id, 'md') + query} 720w, ${photoUrl(photo.id, 'lg') + query} 1600w`}
+									sizes="(min-width: 1024px) 480px, 100vw"
 									alt={item.name}
 									loading={index === 0 ? 'eager' : 'lazy'}
 									class="size-full object-contain"
@@ -398,14 +405,30 @@
 						{/snippet}
 					</Dialog.Close>
 				</Dialog.Header>
-				<div
-					class="flex min-h-0 flex-1 items-center justify-center px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)]"
-				>
-					<img
-						src={photoUrl(shown.id, 'original')}
-						alt={item.name}
-						class="max-h-full max-w-full rounded-lg object-contain"
-					/>
+				<div class="flex min-h-0 flex-1 items-center justify-center px-2 pb-2">
+					{#if showOriginal}
+						<img
+							src={photoUrl(shown.id, 'original')}
+							alt={`${item.name}, original photo`}
+							class="max-h-full max-w-full rounded-lg object-contain"
+						/>
+					{:else}
+						<img
+							src={photoUrl(shown.id, 'lg') + (version ? `?v=${version}` : '')}
+							alt={item.name}
+							class="max-h-full max-w-full rounded-lg bg-photo-tile object-contain"
+						/>
+					{/if}
+				</div>
+				<div class="flex shrink-0 justify-center pb-[max(env(safe-area-inset-bottom),0.75rem)]">
+					<Button
+						variant="ghost"
+						class="h-11 md:h-9"
+						aria-pressed={showOriginal}
+						onclick={() => (showOriginal = !showOriginal)}
+					>
+						{showOriginal ? 'Show the cleaned photo' : 'Show original'}
+					</Button>
 				</div>
 			</Dialog.Content>
 		</Dialog.Root>
@@ -440,9 +463,9 @@
 						</AlertDialog.Description>
 					</AlertDialog.Header>
 					<img
-						src={photoUrl(shown.id, 'thumb')}
+						src={photoUrl(shown.id, 'sm')}
 						alt={item.name}
-						class="aspect-3/4 w-24 rounded-lg border object-cover"
+						class="aspect-3/4 w-24 rounded-lg border bg-photo-tile object-contain"
 					/>
 					<input type="hidden" name="photoId" value={shown.id} />
 					<input type="hidden" name="confirmed" value="1" />

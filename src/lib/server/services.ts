@@ -5,7 +5,7 @@
 import { getDb } from './db';
 import { getBaseEnv } from './env';
 import { createItemService, type ItemService } from './items';
-import { createPhotoService, type PhotoService } from './photos';
+import { createPhotoService, rebuildStalePhotos, type PhotoService } from './photos';
 import { createRembgRemover, type BackgroundRemover } from './photos/background';
 
 export interface Services {
@@ -14,6 +14,33 @@ export interface Services {
 }
 
 let remover: BackgroundRemover | null | undefined;
+let rebuildStarted = false;
+
+/** Photos made again per batch, and the pause between batches. One photo at a time. */
+const REBUILD_BATCH = 5;
+const REBUILD_PAUSE_MS = 2000;
+
+/**
+ * Makes the copies of older photos again with the current studio step, in the background,
+ * once per process. Runs in small batches with a pause, so the app stays quick.
+ */
+function startStudioRebuild(): void {
+	if (rebuildStarted) return;
+	rebuildStarted = true;
+	const db = getDb();
+	const { photosDir } = getBaseEnv();
+	const run = async () => {
+		let total = 0;
+		for (;;) {
+			const done = await rebuildStalePhotos(db, photosDir, REBUILD_BATCH);
+			if (done === 0) break;
+			total += done;
+			await new Promise((resolve) => setTimeout(resolve, REBUILD_PAUSE_MS));
+		}
+		if (total > 0) console.log(`Made the studio copies of ${total} photos.`);
+	};
+	run().catch((err) => console.error('The studio rebuild stopped.', err));
+}
 
 function backgroundRemover(): BackgroundRemover | null {
 	if (remover === undefined) {
@@ -29,6 +56,7 @@ function backgroundRemover(): BackgroundRemover | null {
  */
 export function getServices(ownerId: string): Services {
 	const db = getDb();
+	startStudioRebuild();
 	return {
 		items: createItemService(db, ownerId),
 		photos: createPhotoService(db, getBaseEnv().photosDir, ownerId, {

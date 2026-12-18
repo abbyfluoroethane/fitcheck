@@ -125,7 +125,7 @@ Import them from `#lib/components/shared/index.ts`. A builder does not change th
 | `SectionHeading`   | `title`, `count?`, `action?` (snippet), `class?`                                | The `h2` of a part of a screen                                        |
 | `ItemGrid`         | `class?`, children                                                              | The grid: 2 columns on a phone, then columns of 10 rem                |
 | `ItemCard`         | `item: Item`, `showSection?`, `showStatus?: 'attention' \| 'always' \| 'never'` | One item in a grid: 3:4 photo, name, one plain meta line. A link      |
-| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `variant?`, `loading?`, `class?`                | One photo in a 3:4 `AspectRatio`, or the placeholder                  |
+| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `sizes?`, `loading?`, `class?`                  | One studio photo (`sm`/`md` srcset) on the tile, or the placeholder   |
 | `PhotoPlaceholder` | `category?`, `class?`                                                           | Fills a box when there is no photo                                    |
 | `CategoryIcon`     | `category`, `class?`                                                            | The icon of a category                                                |
 | `StatusBadge`      | `status`, `onPhoto?`, `class?`                                                  | The status as a `Badge`. `onPhoto` gives it a solid background        |
@@ -172,7 +172,7 @@ Status looks are in `src/lib/shared/status.ts`: love is `default`, OK is `second
 - Fonts: `font-heading` (Bricolage Grotesque) for the wordmark, the `h1`, the `h2` of a screen part and the name of an item on its page. Everything else is the body font. Do not add another font, a shadow style or a radius.
 - Type: the `h1` is `font-heading text-3xl font-semibold tracking-tight` (in `PageHeader`). The `h2` of a screen part is `font-heading text-lg font-semibold tracking-tight` (in `SectionHeading`). A group label in a form or a list is `text-xs font-medium uppercase tracking-wide text-muted-foreground`. Body is `text-sm`. Small notes are `text-xs text-muted-foreground`.
 - Spacing: `gap-8` or `gap-10` between the major parts of a screen, `gap-3` or `gap-4` in a part, `gap-2` between a control and its neighbor. `Page` sets the padding of a screen. Do not add an outer padding.
-- Photos are 3:4 and `rounded-lg`. In a grid, `object-cover`. Where one photo is the subject (the item page, the viewer), show it whole: `object-contain` on `bg-muted`.
+- Photos are 3:4 and `rounded-lg`, always `object-contain` on `bg-photo-tile`. The server crops and centres each photo (the studio step, `src/lib/server/photos/studio.ts`), and the WebP copies are transparent, so the tile color shows around the item. Load `sm`, `md` or `lg` with a `srcset`, never `original`, except for "Show original" in the viewer.
 - Metadata on a card is plain text, two lines at most, no pills. A `Badge` on a photo is for an attention state only.
 - A touch target is at least 44 px on a phone and 36 px from `md:`. Use `size="lg"` for the main buttons of a phone-first screen.
 - The main action of a long form stays in view: a sticky bar at the bottom of the form (`sticky bottom-0 border-t bg-background/95 backdrop-blur`, with the safe-area padding).
