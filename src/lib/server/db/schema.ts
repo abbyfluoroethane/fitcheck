@@ -118,6 +118,11 @@ export const photo = sqliteTable(
 		 * mcp copies are made from it. The original stays, so the cutout can be undone.
 		 */
 		cutoutPath: text('cutout_path'),
+		/**
+		 * The STUDIO_VERSION (photos/studio.ts) that made the copies. 0: made before the studio
+		 * step. A photo with an older version is made again in the background.
+		 */
+		studioVersion: integer('studio_version').notNull().default(0),
 		isPrimary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
 		createdAt: text('created_at').notNull()
 	},

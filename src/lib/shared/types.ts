@@ -57,11 +57,13 @@ export const STATUS_LABELS: Record<Status, string> = {
 
 export const DEFAULT_STATUS: Status = 'ok';
 
-export const PHOTO_VARIANTS = ['original', 'thumb', 'mcp'] as const;
+export const PHOTO_VARIANTS = ['original', 'thumb', 'mcp', 'sm', 'md', 'lg'] as const;
 /**
  * - original: the uploaded file, unchanged.
- * - thumb: JPEG, longest side about 400 px. For the grid.
- * - mcp: JPEG, longest side about 1024 px. For Claude.
+ * - thumb: JPEG of the studio image, longest side 400 px, on the light tile color.
+ * - mcp: JPEG of the studio image, longest side 1024 px, on the light tile color. For Claude.
+ * - sm, md, lg: WebP of the studio image with its transparency, longest side 480, 960 and
+ *   2133 px. For the web UI, on the tile color of the theme.
  */
 export type PhotoVariant = (typeof PHOTO_VARIANTS)[number];
 
@@ -416,4 +418,14 @@ export type ItemFiltersParsed = z.output<typeof itemFiltersSchema>;
 /** URL of a photo file for the web UI. The route is src/routes/photos/[id]/[variant]/+server.ts. */
 export function photoUrl(photoId: string, variant: PhotoVariant = 'thumb'): string {
 	return `/photos/${photoId}/${variant}`;
+}
+
+/** The srcset of the studio image of a photo for an `<img>`: sm, md and, with `large`, lg. */
+export function photoSrcset(photoId: string, large = false): string {
+	const sizes: [PhotoVariant, number][] = [
+		['sm', 360],
+		['md', 720]
+	];
+	if (large) sizes.push(['lg', 1600]);
+	return sizes.map(([variant, width]) => `${photoUrl(photoId, variant)} ${width}w`).join(', ');
 }

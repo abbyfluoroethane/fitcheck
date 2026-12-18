@@ -127,3 +127,13 @@ The JPEGs are flattened onto the light tile color (`#f3f1f7`), not white. Paths 
 5. On the live photos (copy them with `tar` over ssh, as in the prototype): run the studio step on every photo and look at a before and after grid, in light and dark. Fix what looks wrong.
 6. Screenshots at 390 x 844 and 1280 x 800, light and dark: the closet, the overview, the item screen, the viewer and "Show original". You looked at each one.
 7. After the deploy, the rebuild finishes on the server, memory stays under the limit, and every photo has `studio_version = 1`.
+
+## As built
+
+What changed from the plan above:
+
+- A small item is enlarged to fill its tile, so the old 768 x 1024 photos match the rest. The plan said not to enlarge.
+- The shadow and fill are as planned. The canvas is 1600 x 2133. The `lg` copy is the full canvas.
+- The browser cache stays as it was: `private, no-cache` with an ETag. A rebuilt photo has a new ETag, so the browser loads it on its next request. No `?v=` on the address is needed for the rebuild.
+- The rebuild runs in batches of 5 with a 2 s pause. It starts the first time `getServices` is called (`services.ts`), so tests never start it.
+- In the viewer, "Show original" switches to the uploaded photo. It goes back to the cleaned photo each time the viewer opens.

@@ -22,7 +22,8 @@ export const LABEL_TEXT_WIDTH = CELL_SIZE - 2 * TEXT_INSET;
 const JPEG_QUALITY = 80;
 
 const SHEET_BACKGROUND = '#1e1e2e';
-const PHOTO_BACKGROUND = '#ffffff';
+// The light tile color of the UI (TILE_LIGHT in studio.ts).
+const PHOTO_BACKGROUND = '#f3f1f7';
 const LABEL_COLOR = '#ffffff';
 const PLACEHOLDER_BACKGROUND = '#45475a';
 const PLACEHOLDER_TEXT = '#bac2de';
