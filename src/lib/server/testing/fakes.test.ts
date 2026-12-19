@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { NotFoundError } from '../errors';
 import { TINY_JPEG, createFakeServices } from './fakes';
 import { describeItemServiceContract } from './item-service.contract';
+import { describeProfileServiceContract } from './profile-service.contract';
 
 describeItemServiceContract('fake', () => createFakeServices().items);
+describeProfileServiceContract('fake', () => createFakeServices());
 
 describe('fake photo service', () => {
 	it('keeps exactly one primary photo per item', async () => {

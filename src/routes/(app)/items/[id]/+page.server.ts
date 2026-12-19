@@ -24,16 +24,19 @@ import type { PageMeta } from '#lib/shell/nav.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url, locals }) => {
-	const { items, photos } = servicesOf(locals.user);
+	const { items, photos, profile } = servicesOf(locals.user);
 	const item = await items.get(params.id);
 	if (!item) error(404, 'No item with this id');
-	const [categorySections, tags, fieldValues, sameSection] = await Promise.all([
+	const [categorySections, tags, fieldValues, sameSection, current] = await Promise.all([
 		items.listSections(),
 		items.listTags(),
 		items.listFieldValues(),
 		// The items that this one can join: same category, not in its group already.
-		items.searchGroups({ category: item.category, limit: 200 })
+		items.searchGroups({ category: item.category, limit: 200 }),
+		profile.get()
 	]);
+	const currentSize =
+		current.currentSizes.find((entry) => entry.sizeSystem === item.sizeSystem)?.size ?? null;
 	const joinTargets = sameSection
 		.filter((group) => group.groupId !== item.groupId)
 		.map((group) => ({
@@ -59,6 +62,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 		tags,
 		fieldValues,
 		joinTargets,
+		currentSize,
 		canRemoveBackground: photos.canRemoveBackground(),
 		photoError: url.searchParams.get('photoError') === '1'
 	};

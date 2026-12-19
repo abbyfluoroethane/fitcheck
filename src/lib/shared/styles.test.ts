@@ -31,7 +31,7 @@ const item = (category: Category, section: string, set: Partial<StyleValues>) =>
 
 describe('lists', () => {
 	it('keeps the order of each list, smallest or lowest first', () => {
-		expect(values(FITS)).toEqual(['tight', 'regular', 'loose', 'oversized']);
+		expect(values(FITS)).toEqual(['fitted', 'regular', 'loose', 'oversized']);
 		expect(values(LENGTHS.dress)).toEqual([
 			'micro',
 			'mini',
@@ -116,9 +116,16 @@ describe('normalizeStyle', () => {
 		['length', 'mid-thigh', 'mid_thigh'],
 		['fit', 'Regular fit', 'regular'],
 		['fit', 'relaxed', 'loose'],
+		['fit', 'Fitted', 'fitted'],
+		['fit', 'tight', 'fitted'],
+		['fit', 'Tight fit', 'fitted'],
 		['heelShape', 'block heel', 'block']
 	] as const)('reads %s %j as %j', (field, raw, expected) => {
 		expect(normalizeStyle(field, raw)).toEqual({ ok: true, value: expected });
+	});
+
+	it('does not read snug as a cut: snug is a fit status', () => {
+		expect(normalizeStyle('fit', 'snug').ok).toBe(false);
 	});
 
 	it('clears with null and blank text', () => {
@@ -210,7 +217,7 @@ describe('display', () => {
 		[item('shoes', 'Heels', { heelHeight: 2.7, heelShape: 'block' }), '2.7 in block'],
 		[item('shoes', 'Heels', { heel: 'high' }), 'High heel'],
 		[item('shoes', 'Heels', { heelShape: 'kitten' }), 'Kitten heel'],
-		[item('underwear', 'Socks', { fit: 'tight' }), 'Tight'],
+		[item('underwear', 'Socks', { fit: 'fitted' }), 'Fitted'],
 		[item('accessories', 'Bags', {}), null]
 	])('summary %#', (styled, expected) => {
 		expect(styleSummary(styled)).toBe(expected);

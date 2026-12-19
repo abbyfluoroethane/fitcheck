@@ -23,6 +23,9 @@ import {
 	toItemUpdate,
 	toSectionsOutput,
 	toSizeSystemsOutput,
+	toFitStatusesOutput,
+	toProfileOutput,
+	toProfileUpdate,
 	toVariantCreate,
 	variantLabel
 } from './mappers';
@@ -35,7 +38,9 @@ import {
 	contactSheetShape,
 	createItemShape,
 	getItemShape,
+	getProfileShape,
 	listSectionsShape,
+	updateProfileShape,
 	searchItemsShape,
 	updateItemShape
 } from './schemas';
@@ -73,17 +78,18 @@ async function guard(name: string, run: () => Promise<CallToolResult>): Promise<
 
 /** Registers all tools on a server. */
 export function registerTools(server: McpServer, services: Services): void {
-	const { items, photos } = services;
+	const { items, photos, profile } = services;
 
 	server.registerTool(
 		'search_items',
 		{
 			title: 'Search items',
 			description:
-				'Find clothes in the wardrobe by text, category, section, color, size, tag, status or style field (fit, cut, length and the rest). ' +
+				'Find clothes in the wardrobe by text, category, section, color, size, tag, status, style field (fit, cut, length and the rest) or fit_status. ' +
 				'A style filter takes one value or a list, and matches any of them. ' +
+				'fit_status is how a variant fits the user now. Use fit_status "wearable" for what the user can wear today, and "outgrown" for what no longer fits. ' +
 				'All filters combine with AND. Results come as groups: one base item (name, brand, model, ' +
-				'category, section, the style fields that are set) with the variants that match (each variant has its own id, color, size, fit and status). ' +
+				'category, section, the style fields that are set) with the variants that match (each variant has its own id, color, size, fit, fit_status and status). ' +
 				'Returns compact JSON: no images and no notes. "total_groups" is the count of all matching groups, ' +
 				'"returned" is the count of groups in this result. ' +
 				'To see what items look like, pass variant ids to contact_sheet (many items) or get_item (one item).',
@@ -205,6 +211,8 @@ export function registerTools(server: McpServer, services: Services): void {
 				'Change fields of one item. Give only the fields to change. Fields that are absent do not change. ' +
 				'category, section, name, brand, model and the style fields but fit are shared by all variants of the group: a change to one changes all of them. ' +
 				'Style fields take a key or a label. Null clears a field. ' +
+				'fit_status is per variant: how it fits the user now. A value set here is manual and always wins over inference. Null goes back to the inferred value. ' +
+				'To confirm an inferred fit_status, set the same value. ' +
 				'"tags" replaces the full tag list. Returns the changed item as JSON.',
 			inputSchema: updateItemShape,
 			annotations: { idempotentHint: true }
@@ -239,7 +247,7 @@ export function registerTools(server: McpServer, services: Services): void {
 			title: 'List sections',
 			description:
 				'List the eight categories with their sections, item counts, size systems (the default first) and style fields with their values, the size systems with their sizes, ' +
-				'the status values, and the tags in use with their counts. ' +
+				'the status values, the fit_status values, and the tags in use with their counts. ' +
 				'A section with its own style_fields (for example Shorts or Skirts) uses those in place of the category ones. ' +
 				'Use it to learn the words that the filters of search_items, the size fields and the style fields accept. Archived items do not count.',
 			inputSchema: listSectionsShape,
@@ -254,6 +262,7 @@ export function registerTools(server: McpServer, services: Services): void {
 							categories: toSectionsOutput(categories),
 							size_systems: toSizeSystemsOutput(),
 							statuses: STATUSES.map((status) => ({ status, label: STATUS_LABELS[status] })),
+							fit_statuses: toFitStatusesOutput(),
 							tags
 						})
 					]
@@ -267,7 +276,7 @@ export function registerTools(server: McpServer, services: Services): void {
 			title: 'Add variant',
 			description:
 				'Add another color or size of an item that exists. The new variant joins the group of base_id and takes its ' +
-				'category, section, name, brand, model and style fields. Give only the fields of the variant: color, size, fit, fit_notes, status and the rest. ' +
+				'category, section, name, brand, model and style fields. Give only the fields of the variant: color, size, fit, fit_notes, fit_status, status and the rest. ' +
 				'Returns the new variant as JSON.',
 			inputSchema: addVariantShape
 		},
@@ -346,6 +355,44 @@ export function registerTools(server: McpServer, services: Services): void {
 				const image = photo.isPrimary ? await photos.readMcpJpeg(item.id) : null;
 				if (image) content.push(jpeg(image));
 				return { content };
+			})
+	);
+
+	server.registerTool(
+		'get_profile',
+		{
+			title: 'Get profile',
+			description:
+				"Get the user's body measurements (the latest of each kind, and the full history with dates), the unit they want lengths in, " +
+				'and their current size in each size system. A current size is a guideline: it sets the inferred fit_status of the variants in that system. ' +
+				'Use it with a brand size chart when shopping. The profile is private to the user.',
+			inputSchema: getProfileShape,
+			annotations: { readOnlyHint: true }
+		},
+		() =>
+			guard('get_profile', async () => {
+				return { content: [json(toProfileOutput(await profile.get()))] };
+			})
+	);
+
+	server.registerTool(
+		'update_profile',
+		{
+			title: 'Update profile',
+			description:
+				'Change the profile: add measurements (height, bust, underbust, waist, hip, inseam; old ones stay as history), remove a wrong one by id, ' +
+				'set the length unit, or set the current size of a size system (null clears it). The bra size is the current size of the bra system. ' +
+				'A new current size infers the fit_status of every variant in that system again, except a fit_status set by hand. ' +
+				'Returns the profile as JSON and "refitted": the count of variants whose fit_status changed.',
+			inputSchema: updateProfileShape,
+			annotations: { idempotentHint: false }
+		},
+		(input) =>
+			guard('update_profile', async () => {
+				const result = await profile.update(toProfileUpdate(input));
+				return {
+					content: [json({ ...toProfileOutput(result.profile), refitted: result.refitted })]
+				};
 			})
 	);
 }

@@ -32,9 +32,12 @@ src/
     shared/types.ts           Item, Photo, filters, zod schemas   (client and server)
     shared/sections.ts        default sections                    (client and server)
     shared/status.ts          how each status looks               (client and server)
+    shared/fit-status.ts      fit status values and inference     (client and server)
+    shared/profile.ts         measurements, units, profile shapes (client and server)
     shell/nav.ts              PageMeta, addresses, sidebar data   (client and server)
     closet/                   closet URL state and load logic
     item-form/                form parsing and form actions of quick add and the item screen
+    profile/                  form parsing of the profile screen
     setup/                    wizard steps, origin check, form result (client and server)
     utils.ts, hooks/          shadcn-svelte helpers (CLI output)
     components/ui/            shadcn-svelte components (CLI output, do not edit)
@@ -52,7 +55,8 @@ src/
       db/index.ts             openDb, getDb
       items.ts                item service
       photos.ts               photo service
-      services.ts             getServices(): { items, photos }
+      profile.ts              profile service: measurements, unit, current sizes
+      services.ts             getServices(): { items, photos, profile }
       auth.ts                 web login and session
       mcp-auth.ts             bearer check for /mcp
       oauth.ts                OAuth server for MCP clients (DCR, code + PKCE, refresh)
@@ -69,6 +73,7 @@ src/
     (app)/closet/             closet: grid, filters, search
     (app)/add/                quick add
     (app)/items/[id]/         item screen
+    (app)/profile/            profile: current sizes, measurements and their history
     (app)/settings/           settings
     photos/[id]/[variant]/    photo files
     auth/login|callback|logout
@@ -89,18 +94,20 @@ Claude ───> /mcp (mcp-auth.ts) ──> mcp/server.ts ──> mcp/tools.ts 
 
 Rules:
 
-- The web UI and the MCP tools call only `ItemService` and `PhotoService`. They do not import `db/`.
-- Only `items.ts`, `photos.ts`, `settings.ts`, `users.ts` and `oauth.ts` use the database. `items.ts` writes `item`, `tag` and `item_tag`, and reads `photo`. `photos.ts` writes `photo` and the files, and reads `item`. `settings.ts` reads and writes `setting`. `users.ts` reads and writes `user`. `oauth.ts` reads and writes `mcp_grant`.
+- The web UI and the MCP tools call only `ItemService`, `PhotoService` and `ProfileService`. They do not import `db/`.
+- Only `items.ts`, `photos.ts`, `profile.ts`, `settings.ts`, `users.ts` and `oauth.ts` use the database. `items.ts` writes `item`, `tag` and `item_tag`, and reads `photo` and `current_size`. `profile.ts` writes `profile`, `measurement` and `current_size`. When a current size changes, it calls `reinferFitStatus` from `items.ts` in the same transaction, so `items.ts` stays the one writer of `item`. `photos.ts` writes `photo` and the files, and reads `item`. `settings.ts` reads and writes `setting`. `users.ts` reads and writes `user`. `oauth.ts` reads and writes `mcp_grant`.
 - A service belongs to one user. Routes get the services of the signed-in user from `servicesOf(locals.user)`, and `/mcp` from `getServices(principal.subject)`. Every query of a service filters on its owner, so another user's id acts as an unknown id. Tests make services on a test database, or use the fakes.
 - Only `env.ts` reads `process.env`. `getBaseEnv()` gives the values that the server needs before the database opens. `getEnv()` adds the settings: each one from its env var, else from the `setting` table. An env var always wins. Server code does not use `$env`, because the import script and the tests run outside SvelteKit.
 
 ## Data model
 
-Seven tables: `user`, `item`, `photo`, `tag`, `item_tag`, `setting`, `mcp_grant`. The schema is `src/lib/server/db/schema.ts`. All columns are typed. There are no JSON columns.
+Ten tables: `user`, `item`, `photo`, `tag`, `item_tag`, `setting`, `mcp_grant`, `profile`, `measurement`, `current_size`. The schema is `src/lib/server/db/schema.ts`. All columns are typed. There are no JSON columns.
 
 - `user` has one row per person who signed in. Its id is the Pocket ID `sub` ("dev" with the dev bypass).
 - `item.owner_id` and `tag.owner_id` name the user. They are not foreign keys: the items from before multi-user support can wait for their owner (`adoptUnowned`). Tag names are unique per owner.
 - `item.group_id` puts variants of one base item together: the same name, brand, model, category and section (`GROUP_FIELDS`), with their own color, size, photos, status and the rest. An item that is alone has its own id there. The item service keeps the group fields equal in a group.
+- `item.fit` is the cut of the garment (fitted, regular, loose, oversized). `item.fit_status` is how the variant fits the user now (too small, snug, fits, loose, too big), with `fit_status_source`: `inferred` or `manual`. An inferred value comes from the size and the user's current size in the same system (`src/lib/shared/fit-status.ts`). The item service sets it on each write, and the profile service sets it again when a current size changes. A manual value always wins. Null clears it, and inference takes over again.
+- `profile` has one row per user who changed their profile: the unit to show lengths in. `measurement` holds each body measurement with its date, in cm, so the rows of a user are the history. `current_size` holds the size that fits now, one row per user and size system. The bra size is the current size of the `bra` system. All three are private to their owner, the same as items.
 - `photo.cutout_path` is the PNG with the background removed, or null. The thumb and mcp copies come from the cutout when there is one. The original always stays.
 
 - Ids of items and photos are ULIDs.
@@ -118,23 +125,27 @@ To change the schema: edit `schema.ts`, run `npm run db:generate`, commit the ne
 
 These files are the contracts between the work packages. Read them before you write code.
 
-| File                                              | Contract                                                                                                                |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `src/lib/shared/types.ts`                         | `Item`, `ItemDetail`, `Photo`, `ItemFilters`, `itemCreateSchema`, `itemUpdateSchema`, `itemFiltersSchema`, `photoUrl()` |
-| `src/lib/server/items.ts`                         | `ItemService`                                                                                                           |
-| `src/lib/server/photos.ts`                        | `PhotoService`, size constants, file layout                                                                             |
-| `src/lib/server/auth.ts`                          | `getSessionUser`, `beginLogin`, `completeLogin`, `logout`, `isPublicPath`, `decideLoginAccess`                          |
-| `src/lib/server/env.ts`                           | `getBaseEnv`, `getEnv`, `readBaseEnv`, `readEnv`, `SETTING_KEYS`, `Env.sources`                                         |
-| `src/lib/server/settings.ts`                      | `SettingsStore`, `getSettings`                                                                                          |
-| `src/lib/server/mcp-auth.ts`                      | `authenticateMcpRequest`, `mcpAuthErrorResponse`, `protectedResourceMetadata`                                           |
-| `src/lib/server/oauth.ts`                         | `registerClient`, `issueCode`, `exchangeCode`, `refresh`, `findGrant`, `listConnections`, `revokeConnection`            |
-| `src/lib/server/mcp/schemas.ts`                   | MCP tool names and input shapes                                                                                         |
-| `src/lib/server/testing/item-service.contract.ts` | Behavior of `ItemService`, as tests                                                                                     |
-| `src/lib/shell/nav.ts`                            | `PageMeta`, `Crumb`, `itemUrl`, `addUrl`, the path constants                                                            |
-| `src/lib/closet/filters.ts`                       | `ClosetState`, `parseClosetState`, `closetUrl`                                                                          |
-| `src/lib/shared/status.ts`                        | Badge variant and short label of each status                                                                            |
-| `src/lib/components/shared/`                      | The shared components. `docs/ui.md` lists their props                                                                   |
-| `src/lib/components/shell/`                       | The app shell                                                                                                           |
+| File                                                 | Contract                                                                                                                |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `src/lib/shared/types.ts`                            | `Item`, `ItemDetail`, `Photo`, `ItemFilters`, `itemCreateSchema`, `itemUpdateSchema`, `itemFiltersSchema`, `photoUrl()` |
+| `src/lib/server/items.ts`                            | `ItemService`                                                                                                           |
+| `src/lib/server/photos.ts`                           | `PhotoService`, size constants, file layout                                                                             |
+| `src/lib/server/profile.ts`                          | `ProfileService`                                                                                                        |
+| `src/lib/shared/fit-status.ts`                       | Fit status values, `inferFitStatus`, `resolveFitStatus`, the filter shortcuts                                           |
+| `src/lib/shared/profile.ts`                          | `Profile`, `Measurement`, `profileUpdateSchema`, units                                                                  |
+| `src/lib/server/auth.ts`                             | `getSessionUser`, `beginLogin`, `completeLogin`, `logout`, `isPublicPath`, `decideLoginAccess`                          |
+| `src/lib/server/env.ts`                              | `getBaseEnv`, `getEnv`, `readBaseEnv`, `readEnv`, `SETTING_KEYS`, `Env.sources`                                         |
+| `src/lib/server/settings.ts`                         | `SettingsStore`, `getSettings`                                                                                          |
+| `src/lib/server/mcp-auth.ts`                         | `authenticateMcpRequest`, `mcpAuthErrorResponse`, `protectedResourceMetadata`                                           |
+| `src/lib/server/oauth.ts`                            | `registerClient`, `issueCode`, `exchangeCode`, `refresh`, `findGrant`, `listConnections`, `revokeConnection`            |
+| `src/lib/server/mcp/schemas.ts`                      | MCP tool names and input shapes                                                                                         |
+| `src/lib/server/testing/item-service.contract.ts`    | Behavior of `ItemService`, as tests                                                                                     |
+| `src/lib/server/testing/profile-service.contract.ts` | Behavior of `ProfileService` and of fit status, as tests                                                                |
+| `src/lib/shell/nav.ts`                               | `PageMeta`, `Crumb`, `itemUrl`, `addUrl`, the path constants                                                            |
+| `src/lib/closet/filters.ts`                          | `ClosetState`, `parseClosetState`, `closetUrl`                                                                          |
+| `src/lib/shared/status.ts`                           | Badge variant and short label of each status                                                                            |
+| `src/lib/components/shared/`                         | The shared components. `docs/ui.md` lists their props                                                                   |
+| `src/lib/components/shell/`                          | The app shell                                                                                                           |
 
 A builder does not change a contract in silence. If a change is necessary, make it and describe it first in the report.
 
@@ -172,7 +183,7 @@ A builder does not change a contract in silence. If a change is necessary, make 
 - Reads: `load` in `+page.server.ts`. Filters are URL query parameters.
 - Writes: form actions in `+page.server.ts`, with `use:enhance`. The app needs JavaScript, because the sidebar and many controls do.
 - `+server.ts` routes are only for things that are not pages: photo files, auth redirects, `/mcp`, metadata, `/healthz`.
-- The closet URL is `/closet?category=<category>&section=<text>&color=<text>&tag=<name>&status=<status>&q=<text>&archived=1`. Each parameter is optional. With no category, the closet shows all categories.
+- The closet URL is `/closet?category=<category>&section=<text>&color=<text>&tag=<name>&status=<status>&fitStatus=<value>&outgrown=1&q=<text>&archived=1`. Each parameter is optional. With no category, the closet shows all categories. With no `fitStatus`, the closet hides the outgrown items (too small, too big). `outgrown=1` shows them. Items with no fit status always show.
 - Links are plain `href` values from the URL helpers (`closetUrl`, `itemUrl`, `addUrl`). The app has no base path.
 - The photo URL is `photoUrl(photoId, variant)`: `/photos/<photoId>/<original|thumb|mcp>`.
 

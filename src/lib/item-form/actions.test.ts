@@ -123,7 +123,7 @@ describe('addVariant', () => {
 			category: 'bottoms',
 			section: 'Jeans',
 			name: 'Jeans',
-			fit: 'tight',
+			fit: 'fitted',
 			cut: 'straight'
 		});
 		const result = await addVariant(

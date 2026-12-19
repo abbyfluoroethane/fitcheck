@@ -197,3 +197,4 @@ What changed from the plan above:
 - The one-time backfill runs while the setting `styles_backfill_pending` exists. The migration writes it and `backfillStyles` deletes it.
 - The service fills the heel class from the heel height when no class is set or given, for Claude as well as the form.
 - `search_items` returns only the shared style fields that are set on the group, and `fit` on a variant when set. The full item output has every field and a `style` text.
+- Fit is the cut of the garment, not how it fits the wearer. Its first value was "Tight" until issue 4 renamed it to "Fitted", because "tight" read as "tight on me". Migration `0009_fit_fitted.sql` changes the stored values. `tight` stays an alias of `fitted`. `snug` is no alias: it is a fit status (issue 3).

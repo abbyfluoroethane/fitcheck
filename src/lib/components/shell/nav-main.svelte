@@ -1,10 +1,12 @@
 <script lang="ts">
-	// The main entries of the sidebar: Add item, Overview, Closet with its categories, Settings.
+	// The main entries of the sidebar: Add item, Overview, Closet with its categories, Profile,
+	// Settings.
 	// From the NavMain of the sidebar-07 block. Closet is a link, so its chevron is a separate
 	// button (Sidebar.MenuAction).
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 	import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import RulerIcon from '@lucide/svelte/icons/ruler';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import ShirtIcon from '@lucide/svelte/icons/shirt';
 	import type { Category } from '../../shared/types';
@@ -118,6 +120,17 @@
 				</Sidebar.MenuItem>
 			{/snippet}
 		</Collapsible.Root>
+
+		<Sidebar.MenuItem>
+			<Sidebar.MenuButton tooltipContent="Profile" isActive={active === 'profile'} class={ROW}>
+				{#snippet child({ props })}
+					<a href="/profile" {...props}>
+						<RulerIcon />
+						<span>Profile</span>
+					</a>
+				{/snippet}
+			</Sidebar.MenuButton>
+		</Sidebar.MenuItem>
 
 		<Sidebar.MenuItem>
 			<Sidebar.MenuButton tooltipContent="Settings" isActive={active === 'settings'} class={ROW}>

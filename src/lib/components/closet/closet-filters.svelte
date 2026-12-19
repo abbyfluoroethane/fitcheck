@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The filter controls of the closet. On a wide screen (`row`) the main filters sit in one row:
-	// section, color, size and status, then "More filters" with the style filters, the tag and
-	// "No photo", then "Clear all". In the drawer on a phone (`stack`) they stack, each with a
+	// section, color, size and status, then "More filters" with the fit now, the style filters,
+	// the tag and "No photo", then "Clear all". In the drawer on a phone (`stack`) they stack, each with a
 	// label, and the status is a segmented row. A control that is set stands out; one that is not
 	// stays quiet.
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
@@ -28,6 +28,7 @@
 	import { Switch } from '../ui/switch';
 	import * as ToggleGroup from '../ui/toggle-group';
 	import { showCloset } from './navigate';
+	import FitStatusFilter from './fit-status-filter.svelte';
 	import StyleFilter from './style-filter.svelte';
 
 	let {
@@ -224,8 +225,18 @@
 	{/if}
 {/snippet}
 
-<!-- The style filters, the tag and "No photo": in the drawer, and in the "More filters" box. -->
+<!-- Fit now, the style filters, the tag and "No photo": in the drawer, and in "More filters". -->
 {#snippet moreFields()}
+	<Field.Field>
+		<Field.Label id={id('fit-status')}>Fit now</Field.Label>
+		<FitStatusFilter {closet} id={id('fit-status')} />
+		{#if closet.fitStatus.length === 0}
+			<Field.Description class="text-xs">
+				With none picked, outgrown items {closet.outgrown ? 'show' : 'stay hidden'}.
+			</Field.Description>
+		{/if}
+	</Field.Field>
+
 	{#each styleFields as field (field)}
 		<Field.Field>
 			<Field.Label id={id(`style-${field}`)}>{STYLE_FIELD_LABELS[field]}</Field.Label>

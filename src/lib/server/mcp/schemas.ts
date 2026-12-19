@@ -15,6 +15,13 @@ import {
 	type NumberField
 } from '../../shared/styles';
 import { MAX_QUANTITY, UNITS } from '../../shared/units';
+import {
+	CURRENT_SIZE_SYSTEMS,
+	FIT_STATUS_FILTER_VALUES,
+	FIT_STATUS_HINTS,
+	FIT_STATUSES
+} from '../../shared/fit-status';
+import { LENGTH_UNITS, MEASUREMENTS } from '../../shared/profile';
 import { CATEGORIES, MAX_SEARCH_LIMIT, STATUSES } from '../../shared/types';
 import { CONTACT_SHEET_MAX_ITEMS } from '../photos';
 
@@ -29,7 +36,9 @@ export const TOOL_NAMES = [
 	'add_variant',
 	'join_group',
 	'leave_group',
-	'add_item_photo_from_url'
+	'add_item_photo_from_url',
+	'get_profile',
+	'update_profile'
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -84,7 +93,7 @@ export const filterShape = {
 		),
 	tag: z.string().optional().describe('Exact tag name'),
 	status: status.optional(),
-	fit: styleFilter('Fit'),
+	fit: styleFilter('Fit, the cut of the garment'),
 	cut: styleFilter('Leg cut'),
 	rise: styleFilter('Rise'),
 	length: styleFilter('Length'),
@@ -93,6 +102,13 @@ export const filterShape = {
 	sleeve: styleFilter('Sleeve length'),
 	heel: styleFilter('Heel class'),
 	heel_shape: styleFilter('Heel shape'),
+	fit_status: z
+		.union([z.enum(FIT_STATUS_FILTER_VALUES), z.array(z.enum(FIT_STATUS_FILTER_VALUES)).max(10)])
+		.optional()
+		.describe(
+			'How the variant fits the user now: one value or a list, matches any of them. ' +
+				'Shortcuts: wearable (snug, fits, loose), outgrown (too_small, too_big), unknown (no fit status)'
+		),
 	include_archived: z.boolean().default(false).describe('Also show archived items')
 };
 
@@ -150,7 +166,7 @@ const variantFields = {
 		.nullable()
 		.optional()
 		.describe(
-			`How the item fits the user: ${keys(FITS)}. Null clears it. Free text goes in fit_notes`
+			`The cut, how the garment is made to sit on a body: ${keys(FITS)}. "tight" still reads as fitted. Null clears it. Free text goes in fit_notes`
 		),
 	fit_notes: z
 		.string()
@@ -158,6 +174,14 @@ const variantFields = {
 		.optional()
 		.describe(
 			`Free notes on the fit and the style that the lists do not cover, up to ${FIT_NOTES_MAX} characters`
+		),
+	fit_status: z
+		.enum(FIT_STATUSES)
+		.nullable()
+		.optional()
+		.describe(
+			`How this variant fits the user now, set by hand: ${FIT_STATUSES.map((value) => `${value} (${FIT_STATUS_HINTS[value]})`).join(', ')}. ` +
+				'A value set by hand always wins over the one inferred from the current size. Null clears it, so the size and the current size infer it again'
 		),
 	quantity: z
 		.number()
@@ -243,3 +267,41 @@ export const addItemPhotoFromUrlShape = {
 };
 
 export const listSectionsShape = {};
+
+export const getProfileShape = {};
+
+const lengthUnit = z.enum(LENGTH_UNITS);
+
+export const updateProfileShape = {
+	length_unit: lengthUnit
+		.optional()
+		.describe('The unit to show lengths in. New measurements with no unit use it'),
+	add_measurements: z
+		.array(
+			z.object({
+				kind: z.enum(MEASUREMENTS),
+				value: z.number().positive().describe('The length in `unit`'),
+				unit: lengthUnit.optional().describe('cm or in. Default: the length_unit of the profile'),
+				measured_on: z.string().optional().describe('Date as YYYY-MM-DD. Default today')
+			})
+		)
+		.max(50)
+		.optional()
+		.describe('Measurements to add. Old ones stay as history'),
+	remove_measurement_ids: z
+		.array(z.string().min(1))
+		.max(200)
+		.optional()
+		.describe('Ids of measurements to remove, from get_profile. For a typo'),
+	current_sizes: z
+		.object(
+			Object.fromEntries(
+				CURRENT_SIZE_SYSTEMS.map((system) => [system, z.string().nullable().optional()])
+			) as Record<(typeof CURRENT_SIZE_SYSTEMS)[number], z.ZodOptional<z.ZodNullable<z.ZodString>>>
+		)
+		.optional()
+		.describe(
+			'The size that fits the user now, by size system, for example {"womens_plus_numeric": "22W", "womens_plus": "3X", "bra": "40DD"}. ' +
+				'Null clears a system. Systems that are absent do not change'
+		)
+};

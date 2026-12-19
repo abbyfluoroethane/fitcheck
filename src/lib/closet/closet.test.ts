@@ -10,6 +10,7 @@ import {
 	closetTitle,
 	closetUrl,
 	closetView,
+	fitStatusFilter,
 	groupByCategory,
 	groupBySection,
 	hasFilters,
@@ -23,6 +24,59 @@ import {
 import { CLOSET_LIMIT, loadCloset } from './load';
 
 const parse = (query: string) => parseClosetState(new URLSearchParams(query));
+const closetAt = (query: string) => new URL(`http://localhost/closet?${query}`);
+
+describe('fit status in the closet', () => {
+	it('hides the outgrown items unless asked, or unless a fit status is picked', () => {
+		expect(fitStatusFilter(parse(''))).toEqual(['wearable', 'unknown']);
+		expect(fitStatusFilter(parse('outgrown=1'))).toBeUndefined();
+		expect(fitStatusFilter(parse('fitStatus=too_small'))).toEqual(['too_small']);
+	});
+
+	it('writes the fit status to the URL and shows it as filters', () => {
+		const state = parse('fitStatus=fits&fitStatus=snug');
+		expect(closetUrl(state)).toBe('/closet?fitStatus=snug&fitStatus=fits');
+		expect(closetUrl(parse('outgrown=1'))).toBe('/closet?outgrown=1');
+		expect(activeFilters(state).map((f) => f.label)).toEqual(['Fit now: Snug, Fits']);
+		expect(activeFilters(parse('outgrown=1')).map((f) => f.label)).toEqual(['Show outgrown']);
+		expect(clearFilters(parse('fitStatus=fits&outgrown=1'))).toMatchObject({
+			fitStatus: [],
+			outgrown: false
+		});
+		expect(moreFilterCount(state)).toBe(1);
+	});
+
+	it('loads only what fits now by default, and counts the hidden outgrown items', async () => {
+		const services = createFakeServices();
+		await services.profile.update({ currentSizes: { womens: 'XL' } });
+		const make = (name: string, size: string) =>
+			services.items.create({
+				category: 'tops',
+				section: 'T-shirts',
+				name,
+				sizeSystem: 'womens',
+				size
+			});
+		await make('Small tee', 'M');
+		await make('Fit tee', 'XL');
+		await services.items.create({ category: 'tops', section: 'T-shirts', name: 'No size tee' });
+		const names = async (query: string) => {
+			const data = await loadCloset(services, closetAt(query));
+			return { names: data.items.map((i) => i.name).sort(), outgrown: data.outgrownCount };
+		};
+		expect(await names('')).toEqual({ names: ['Fit tee', 'No size tee'], outgrown: 1 });
+		expect(await names('outgrown=1')).toEqual({
+			names: ['Fit tee', 'No size tee', 'Small tee'],
+			outgrown: 0
+		});
+		expect(await names('fitStatus=too_small')).toEqual({ names: ['Small tee'], outgrown: 0 });
+	});
+
+	it('says no match, not an empty closet, when only outgrown items are hidden', () => {
+		expect(closetEmpty(parse(''), 0, 3)).toBe('no-match');
+		expect(closetEmpty(parse(''), 0, 0)).toBe('catalog');
+	});
+});
 
 describe('parseClosetState', () => {
 	it('uses all categories and no filters for an empty URL', () => {
@@ -35,6 +89,8 @@ describe('parseClosetState', () => {
 			tag: null,
 			status: null,
 			style: {},
+			fitStatus: [],
+			outgrown: false,
 			noPhoto: false,
 			q: null,
 			archived: false
@@ -44,7 +100,7 @@ describe('parseClosetState', () => {
 	it('reads every parameter', () => {
 		expect(
 			parse(
-				'category=shoes&section=Boots&color=black&sizeSystem=womens_shoe&size=13.5&tag=Warm&status=love&photo=none&q=suede&archived=1'
+				'category=shoes&section=Boots&color=black&sizeSystem=womens_shoe&size=13.5&tag=Warm&status=love&fitStatus=too_big&fitStatus=Snug,banana&outgrown=1&photo=none&q=suede&archived=1'
 			)
 		).toEqual({
 			category: 'shoes',
@@ -55,6 +111,8 @@ describe('parseClosetState', () => {
 			tag: 'warm',
 			status: 'love',
 			style: {},
+			fitStatus: ['snug', 'too_big'],
+			outgrown: true,
 			noPhoto: true,
 			q: 'suede',
 			archived: true
@@ -75,6 +133,8 @@ describe('parseClosetState', () => {
 			tag: null,
 			status: null,
 			style: {},
+			fitStatus: [],
+			outgrown: false,
 			noPhoto: false,
 			q: null,
 			archived: false
@@ -159,7 +219,9 @@ describe('style filters', () => {
 		expect(cut.without.style).toEqual({ rise: ['high'] });
 		expect(closetUrl(cut.without)).toBe('/closet?category=bottoms&color=blue&rise=high');
 		expect(activeFilterCount(state)).toBe(3);
-		expect(hasFilters(parse('fit=tight'))).toBe(true);
+		expect(hasFilters(parse('fit=fitted'))).toBe(true);
+		// An old link with the old key still works.
+		expect(parse('fit=tight').style).toEqual({ fit: ['fitted'] });
 	});
 
 	it('sets and clears the keys of one field', () => {
@@ -409,7 +471,7 @@ describe('loadCloset', () => {
 		const [blue] = await services.items.search({ text: 'Blue jeans' });
 		const [black] = await services.items.search({ text: 'Black jeans' });
 		await services.items.update(blue.id, { cut: 'straight', fit: 'loose' });
-		await services.items.update(black.id, { cut: 'wide_leg', fit: 'tight' });
+		await services.items.update(black.id, { cut: 'wide_leg', fit: 'fitted' });
 		const names = async (query: string) =>
 			(await loadCloset(services, url(query))).items.map((i) => i.name).sort();
 		expect(await names('category=bottoms&cut=straight')).toEqual(['Blue jeans']);
@@ -417,7 +479,8 @@ describe('loadCloset', () => {
 			'Black jeans',
 			'Blue jeans'
 		]);
-		expect(await names('category=bottoms&cut=straight&fit=tight')).toEqual([]);
+		expect(await names('category=bottoms&cut=straight&fit=fitted')).toEqual([]);
+		expect(await names('fit=fitted')).toEqual(['Black jeans']);
 		expect(await names('fit=tight')).toEqual(['Black jeans']);
 		// A field the category does not offer is not passed on.
 		expect(await names('category=tops&cut=straight')).toEqual(['Plain tee']);

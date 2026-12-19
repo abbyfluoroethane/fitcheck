@@ -100,6 +100,8 @@ const NULLABLE_FIELDS = [
 	// offer stays as it is. '' clears a field.
 	...STYLE_FIELDS,
 	'fitNotes',
+	// '' clears a fit status set by hand, so the size infers it again.
+	'fitStatus',
 	'acquiredOn'
 ] as const;
 const TEXT_FIELDS = ['name', 'color', 'notes'] as const;

@@ -6,11 +6,13 @@ import { getDb } from './db';
 import { getBaseEnv } from './env';
 import { createItemService, type ItemService } from './items';
 import { createPhotoService, rebuildStalePhotos, type PhotoService } from './photos';
+import { createProfileService, type ProfileService } from './profile';
 import { createRembgRemover, type BackgroundRemover } from './photos/background';
 
 export interface Services {
 	items: ItemService;
 	photos: PhotoService;
+	profile: ProfileService;
 }
 
 let remover: BackgroundRemover | null | undefined;
@@ -61,7 +63,8 @@ export function getServices(ownerId: string): Services {
 		items: createItemService(db, ownerId),
 		photos: createPhotoService(db, getBaseEnv().photosDir, ownerId, {
 			backgroundRemover: backgroundRemover()
-		})
+		}),
+		profile: createProfileService(db, ownerId)
 	};
 }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
 	// The item screen: the header with Edit and the "⋯" menu (archive), the status quick switch,
-	// the photos, the details with edit in place, and the variants. Work package B owns this file.
+	// the fit status, the photos, the details with edit in place, and the variants. Work package B
+	// owns this file.
 	import { enhance } from '$app/forms';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
@@ -12,6 +13,7 @@
 		ItemArchive,
 		ItemEditForm,
 		ItemFacts,
+		ItemFitStatus,
 		ItemHeader,
 		ItemPhotos,
 		ItemStatus,
@@ -98,6 +100,7 @@
 				{/snippet}
 			</ItemHeader>
 			<ItemStatus status={item.status} />
+			<ItemFitStatus {item} currentSize={data.currentSize} />
 		</div>
 
 		<div class="min-w-0 self-start lg:sticky lg:top-16 lg:col-start-1 lg:row-span-3 lg:row-start-1">
