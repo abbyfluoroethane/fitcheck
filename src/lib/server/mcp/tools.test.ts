@@ -628,7 +628,7 @@ describe('styles', () => {
 		const item = await make({ name: 'Tee' });
 		const result = await call('update_item', { id: item.id, fit: 'Shapeless on her' });
 		expect(result.isError).toBe(true);
-		expect(texts(result)[0]).toMatch(/fit: choose one of tight, regular, loose, oversized/);
+		expect(texts(result)[0]).toMatch(/fit: choose one of fitted, regular, loose, oversized/);
 		expect(texts(result)[0]).toContain('fit_notes');
 		const variant = await call('add_variant', { base_id: item.id, fit: 'a bit baggy' });
 		expect(texts(variant)[0]).toContain('fit_notes');
@@ -645,9 +645,25 @@ describe('styles', () => {
 			})
 		);
 		const variant = firstJson(
-			await call('add_variant', { base_id: base.id, fit: 'tight', fit_notes: 'Size down' })
+			await call('add_variant', { base_id: base.id, fit: 'fitted', fit_notes: 'Size down' })
 		);
-		expect(variant).toMatchObject({ cut: 'straight', fit: 'tight', fit_notes: 'Size down' });
+		expect(variant).toMatchObject({ cut: 'straight', fit: 'fitted', fit_notes: 'Size down' });
+	});
+
+	it('takes the old fit key tight as fitted, in writes and in filters', async () => {
+		const base = firstJson(
+			await call('create_item', {
+				category: 'tops',
+				section: 'T-shirts',
+				name: 'Tee',
+				fit: 'tight'
+			})
+		);
+		expect(base.fit).toBe('fitted');
+		const tight = firstJson(await call('search_items', { fit: 'tight' }));
+		const fitted = firstJson(await call('search_items', { fit: 'fitted' }));
+		expect(tight).toEqual(fitted);
+		expect(tight.total_groups).toBe(1);
 	});
 
 	it('searches by one style value or a list', async () => {
@@ -683,7 +699,7 @@ describe('styles', () => {
 		}[];
 		const bottoms = categories.find((entry) => entry.category === 'bottoms');
 		expect(Object.keys(bottoms?.style_fields ?? {})).toEqual(['fit', 'cut', 'rise', 'length']);
-		expect(bottoms?.style_fields.fit).toEqual(['tight', 'regular', 'loose', 'oversized']);
+		expect(bottoms?.style_fields.fit).toEqual(['fitted', 'regular', 'loose', 'oversized']);
 		const shorts = bottoms?.sections.find((entry) => entry.section === 'Shorts');
 		expect(shorts?.style_fields?.length).toEqual(['micro', 'short', 'mid_thigh', 'bermuda']);
 		expect(String(shorts?.style_fields?.inseam)).toMatch(/1 to 12/);

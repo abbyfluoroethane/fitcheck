@@ -440,7 +440,7 @@ export function describeItemServiceContract(name: string, makeService: () => Ite
 				const base = await jeans({ cut: 'straight', fit: 'regular' });
 				const other = await items.addVariant(base.id, { color: 'black', fit: 'loose' });
 				expect(other).toMatchObject({ cut: 'straight', fit: 'loose' });
-				await items.update(base.id, { cut: 'bootcut', fit: 'tight' });
+				await items.update(base.id, { cut: 'bootcut', fit: 'fitted' });
 				expect(await items.get(other.id)).toMatchObject({ cut: 'bootcut', fit: 'loose' });
 			});
 

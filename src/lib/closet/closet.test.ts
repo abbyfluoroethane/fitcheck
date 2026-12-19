@@ -159,7 +159,9 @@ describe('style filters', () => {
 		expect(cut.without.style).toEqual({ rise: ['high'] });
 		expect(closetUrl(cut.without)).toBe('/closet?category=bottoms&color=blue&rise=high');
 		expect(activeFilterCount(state)).toBe(3);
-		expect(hasFilters(parse('fit=tight'))).toBe(true);
+		expect(hasFilters(parse('fit=fitted'))).toBe(true);
+		// An old link with the old key still works.
+		expect(parse('fit=tight').style).toEqual({ fit: ['fitted'] });
 	});
 
 	it('sets and clears the keys of one field', () => {
@@ -409,7 +411,7 @@ describe('loadCloset', () => {
 		const [blue] = await services.items.search({ text: 'Blue jeans' });
 		const [black] = await services.items.search({ text: 'Black jeans' });
 		await services.items.update(blue.id, { cut: 'straight', fit: 'loose' });
-		await services.items.update(black.id, { cut: 'wide_leg', fit: 'tight' });
+		await services.items.update(black.id, { cut: 'wide_leg', fit: 'fitted' });
 		const names = async (query: string) =>
 			(await loadCloset(services, url(query))).items.map((i) => i.name).sort();
 		expect(await names('category=bottoms&cut=straight')).toEqual(['Blue jeans']);
@@ -417,7 +419,8 @@ describe('loadCloset', () => {
 			'Black jeans',
 			'Blue jeans'
 		]);
-		expect(await names('category=bottoms&cut=straight&fit=tight')).toEqual([]);
+		expect(await names('category=bottoms&cut=straight&fit=fitted')).toEqual([]);
+		expect(await names('fit=fitted')).toEqual(['Black jeans']);
 		expect(await names('fit=tight')).toEqual(['Black jeans']);
 		// A field the category does not offer is not passed on.
 		expect(await names('category=tops&cut=straight')).toEqual(['Plain tee']);

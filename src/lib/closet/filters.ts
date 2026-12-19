@@ -13,6 +13,7 @@ import {
 } from '../shared/sizes';
 import {
 	ALL_OPTIONS,
+	findOption,
 	LIST_FIELDS,
 	STYLE_FIELD_LABELS,
 	styleFieldsFor,
@@ -113,7 +114,10 @@ export function parseClosetState(params: URLSearchParams): ClosetState {
 	const style: StyleFilter = {};
 	for (const field of LIST_FIELDS) {
 		const keys = params.getAll(field).flatMap((value) => value.split(','));
-		if (keys.length > 0) style[field] = keys.map((key) => key.trim().toLowerCase());
+		// An old spelling still works: fit=tight reads as fitted.
+		if (keys.length > 0) {
+			style[field] = keys.map((key) => findOption(field, key)?.value ?? key.trim().toLowerCase());
+		}
 	}
 	return {
 		category: knownCategory,

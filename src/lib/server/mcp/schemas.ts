@@ -84,7 +84,7 @@ export const filterShape = {
 		),
 	tag: z.string().optional().describe('Exact tag name'),
 	status: status.optional(),
-	fit: styleFilter('Fit'),
+	fit: styleFilter('Fit, the cut of the garment'),
 	cut: styleFilter('Leg cut'),
 	rise: styleFilter('Rise'),
 	length: styleFilter('Length'),
@@ -150,7 +150,7 @@ const variantFields = {
 		.nullable()
 		.optional()
 		.describe(
-			`How the item fits the user: ${keys(FITS)}. Null clears it. Free text goes in fit_notes`
+			`The cut, how the garment is made to sit on a body: ${keys(FITS)}. "tight" still reads as fitted. Null clears it. Free text goes in fit_notes`
 		),
 	fit_notes: z
 		.string()

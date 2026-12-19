@@ -127,9 +127,9 @@ describe('style fields', () => {
 	});
 
 	it('does not touch a style field that the form does not post', () => {
-		expect(itemUpdateFromForm(form({ category: 'tops', fit: 'tight' }))).toEqual({
+		expect(itemUpdateFromForm(form({ category: 'tops', fit: 'fitted' }))).toEqual({
 			category: 'tops',
-			fit: 'tight'
+			fit: 'fitted'
 		});
 	});
 });
