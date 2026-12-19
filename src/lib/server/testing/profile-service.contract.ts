@@ -133,6 +133,30 @@ export function describeProfileServiceContract(
 		});
 
 		describe('fit status', () => {
+			it('keeps a manual value and still saves the other changes of an edit', async () => {
+				const leggings = await items.create({
+					category: 'bottoms',
+					section: 'Leggings',
+					name: 'Athletic leggings',
+					sizeSystem: 'womens_plus',
+					size: '3X'
+				});
+				await items.update(leggings.id, { fitStatus: 'fits' });
+				const saved = await items.update(leggings.id, {
+					name: 'Running leggings',
+					fit: 'fitted',
+					rise: 'high'
+				});
+				expect(saved).toMatchObject({
+					name: 'Running leggings',
+					fit: 'fitted',
+					rise: 'high',
+					fitStatus: 'fits',
+					fitStatusSource: 'manual'
+				});
+				expect(await items.get(leggings.id)).toMatchObject({ fit: 'fitted', rise: 'high' });
+			});
+
 			it('is unknown with no current size', async () => {
 				const item = await skirt('22W');
 				expect(item).toMatchObject({ fitStatus: null, fitStatusSource: null });
