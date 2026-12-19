@@ -18,6 +18,8 @@ const item = (id: string, groupId: string, photo: string | null = null): Item =>
 	sizeWidth: null,
 	...NO_STYLE,
 	fitNotes: null,
+	fitStatus: null,
+	fitStatusSource: null,
 	quantity: 1,
 	unit: 'each',
 	status: 'ok',

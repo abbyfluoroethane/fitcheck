@@ -71,6 +71,13 @@
       "when": 1797645791982,
       "tag": "0009_fit_fitted",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797646032985,
+      "tag": "0010_profile_fit_status",
+      "breakpoints": true
     }
   ]
 }

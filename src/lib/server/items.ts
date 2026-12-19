@@ -7,6 +7,10 @@
 // Variant groups: items with the same groupId share GROUP_FIELDS. The service keeps those fields
 // equal in a group: update, addVariant and joinGroup write them to every item in the group.
 //
+// Fit status: a variant without a manual fit status gets one from its size and the owner's
+// current size in the same system (src/lib/shared/fit-status.ts). The service sets it on each
+// write. When a current size changes, the profile service calls reinferFitStatus.
+//
 // Work package A implements createItemService. The interface is frozen: a change to it needs a
 // note in the builder's report.
 
@@ -38,7 +42,8 @@ import {
 import { schema, type Db } from './db';
 import { NotFoundError, ValidationError } from './errors';
 import { parseOrThrow, sizeOrThrow, stylesOrThrow } from './validate';
-import { compareSizes, sizeFilterValues } from '../shared/sizes';
+import { compareSizes, sizeFilterValues, type SizeSystem } from '../shared/sizes';
+import { resolveFitStatus, type CurrentSizes } from '../shared/fit-status';
 import {
 	findOption,
 	LIST_FIELDS,
@@ -207,7 +212,7 @@ export function distinctValues(values: Iterable<string | null>): string[] {
 	return [...seen.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, value]) => value);
 }
 
-const { item, itemTag, photo, tag } = schema;
+const { item, itemTag, photo, tag, currentSize } = schema;
 
 /** SQLite allows a limited count of variables in one query. Lists are split in chunks. */
 const CHUNK = 500;
@@ -282,6 +287,13 @@ function filterConditions(ownerId: string, filters: ItemFiltersParsed): SQL[] {
 		});
 		conditions.push(inArray(item[field], keys));
 	}
+	if (filters.fitStatus) {
+		const { statuses, unknown } = filters.fitStatus;
+		const parts: SQL[] = [];
+		if (statuses.length > 0) parts.push(inArray(item.fitStatus, statuses));
+		if (unknown) parts.push(isNull(item.fitStatus));
+		conditions.push(parts.length > 0 ? sql`(${sql.join(parts, sql` or `)})` : sql`0`);
+	}
 	if (filters.text) {
 		const pattern = likePattern(filters.text);
 		const parts = [
@@ -304,6 +316,52 @@ function filterConditions(ownerId: string, filters: ItemFiltersParsed): SQL[] {
 }
 
 type ItemRow = typeof item.$inferSelect;
+
+/** The current size of each system of a user, from the current_size table. */
+export function loadCurrentSizes(conn: Conn, ownerId: string): CurrentSizes {
+	const rows = conn
+		.select({ sizeSystem: currentSize.sizeSystem, size: currentSize.size })
+		.from(currentSize)
+		.where(eq(currentSize.ownerId, ownerId))
+		.all();
+	return Object.fromEntries(rows.map((row) => [row.sizeSystem, row.size]));
+}
+
+/**
+ * Sets the inferred fit status again on every variant of a user without a manual one, in the
+ * given size systems (all when absent). Archived items too. It does not change updatedAt: the
+ * item did not change, the user's size did. Gives the count of variants whose status changed.
+ * The profile service calls it in the transaction that changes a current size.
+ */
+export function reinferFitStatus(conn: Conn, ownerId: string, systems?: SizeSystem[]): number {
+	if (systems && systems.length === 0) return 0;
+	const current = loadCurrentSizes(conn, ownerId);
+	const conditions: SQL[] = [
+		eq(item.ownerId, ownerId),
+		sql`coalesce(${item.fitStatusSource}, '') <> 'manual'`
+	];
+	if (systems) conditions.push(inArray(item.sizeSystem, systems));
+	const rows = conn
+		.select({
+			id: item.id,
+			sizeSystem: item.sizeSystem,
+			size: item.size,
+			sizeWidth: item.sizeWidth,
+			fitStatus: item.fitStatus,
+			fitStatusSource: item.fitStatusSource
+		})
+		.from(item)
+		.where(and(...conditions))
+		.all();
+	let changed = 0;
+	for (const row of rows) {
+		const next = resolveFitStatus(undefined, row, current, row);
+		if (next.fitStatus === row.fitStatus && next.fitStatusSource === row.fitStatusSource) continue;
+		conn.update(item).set(next).where(eq(item.id, row.id)).run();
+		changed += 1;
+	}
+	return changed;
+}
 
 function toPhoto(row: typeof photo.$inferSelect): Photo {
 	return {
@@ -584,6 +642,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 			const sized = sizeOrThrow(data.category, data.section, data);
 			const styled = stylesOrThrow(data.category, data.section, splitStyles(data).styles);
 			return db.transaction((tx) => {
+				const fitted = resolveFitStatus(data.fitStatus, sized, loadCurrentSizes(tx, ownerId));
 				const id = newId();
 				const stamp = nextTime();
 				tx.insert(item)
@@ -600,6 +659,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						colorSecondary: data.colorSecondary ?? null,
 						...sized,
 						...styled,
+						...fitted,
 						quantity: data.quantity,
 						unit: data.unit ?? defaultUnit(data.category, data.section),
 						status: data.status,
@@ -620,7 +680,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 			return db.transaction((tx) => {
 				const row = loadRow(tx, id);
 				if (!row) throw new NotFoundError('item', id);
-				const { tags, sizeSystem, size, sizeWidth, ...others } = data;
+				const { tags, sizeSystem, size, sizeWidth, fitStatus, ...others } = data;
 				const { styles, rest: fields } = splitStyles(others);
 				const changes: Partial<typeof item.$inferInsert> = {};
 				for (const [key, value] of Object.entries(fields)) {
@@ -642,6 +702,15 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 					row.heel
 				);
 				Object.assign(changes, styled);
+				const sized = {
+					sizeSystem: changes.sizeSystem ?? null,
+					size: changes.size ?? null,
+					sizeWidth: changes.sizeWidth ?? null
+				};
+				Object.assign(
+					changes,
+					resolveFitStatus(fitStatus, sized, loadCurrentSizes(tx, ownerId), row)
+				);
 				if (fields.category !== undefined || fields.section !== undefined) {
 					changes.section = canonicalSection(
 						fields.category ?? row.category,
@@ -790,6 +859,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 					fit: data.fit,
 					fitNotes: data.fitNotes
 				});
+				const fitted = resolveFitStatus(data.fitStatus, sized, loadCurrentSizes(tx, ownerId));
 				const id = newId();
 				const stamp = nextTime();
 				tx.insert(item)
@@ -803,6 +873,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						colorSecondary: data.colorSecondary ?? null,
 						...sized,
 						...styled,
+						...fitted,
 						quantity: data.quantity,
 						unit: data.unit ?? base.unit,
 						status: data.status,

@@ -7,7 +7,19 @@
 import { defaultUnit } from '../../shared/units';
 import { compareVariants, distinctValues, splitStyles } from '../items';
 import { findOption, LIST_FIELDS, NO_STYLE, SHARED_STYLE_FIELDS } from '../../shared/styles';
-import { sizeFilterValues } from '../../shared/sizes';
+import { SIZE_SYSTEMS, sizeFilterValues, type SizeSystem } from '../../shared/sizes';
+import { resolveFitStatus, type CurrentSizes } from '../../shared/fit-status';
+import {
+	compareMeasurements,
+	latestMeasurements,
+	profileUpdateSchema,
+	toCm,
+	type CurrentSize,
+	type LengthUnit,
+	type Measurement,
+	type Profile
+} from '../../shared/profile';
+import { checkCurrentSizes, measurementError, type ProfileService } from '../profile';
 import { ulid } from 'ulid';
 import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../../shared/sections';
 import {
@@ -63,6 +75,11 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 	const options = { backgroundRemover: fakeOptions.backgroundRemover ?? false };
 	const fetchedUrls: string[] = [];
 	const items = new Map<string, StoredItem>();
+	const currentSizes = new Map<SizeSystem, CurrentSize>();
+	const measurements = new Map<string, Measurement>();
+	let lengthUnit: LengthUnit = 'in';
+	const current = (): CurrentSizes =>
+		Object.fromEntries([...currentSizes.values()].map((entry) => [entry.sizeSystem, entry.size]));
 	const photos = new Map<string, Photo>();
 	let clock = Date.parse('2026-01-01T00:00:00.000Z');
 	/** Each call gives a later time, so tests can compare timestamps. */
@@ -140,6 +157,11 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			});
 			if (!keys.includes(stored[field] ?? '')) return false;
 		}
+		if (filters.fitStatus) {
+			const { statuses, unknown } = filters.fitStatus;
+			const ok = stored.fitStatus ? statuses.includes(stored.fitStatus) : unknown;
+			if (!ok) return false;
+		}
 		if (filters.text) {
 			const text = filters.text;
 			const fields = [
@@ -213,6 +235,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					...NO_STYLE,
 					fitNotes: null,
 					...styled,
+					...resolveFitStatus(parsed.fitStatus, sized, current()),
 					quantity: parsed.quantity,
 					unit: parsed.unit ?? defaultUnit(parsed.category, parsed.section),
 					status: parsed.status,
@@ -231,7 +254,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(itemUpdateSchema, patch);
 				const stored = mustGet(id);
-				const { tags, sizeSystem, size, sizeWidth, ...others } = parsed;
+				const { tags, sizeSystem, size, sizeWidth, fitStatus, ...others } = parsed;
 				const { styles, rest: fields } = splitStyles(others);
 				const sized = sizeOrThrow(
 					fields.category ?? stored.category,
@@ -245,6 +268,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 				Object.assign(stored, sized);
 				const styled = stylesOrThrow(stored.category, stored.section, styles, stored.heel);
 				Object.assign(stored, styled);
+				Object.assign(stored, resolveFitStatus(fitStatus, sized, current(), stored));
 				stored.section = canonicalSection(stored.category, stored.section);
 				if (tags) stored.tags = cleanTags(tags);
 				stored.updatedAt = now();
@@ -390,6 +414,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					fitNotes: null,
 					...shared,
 					...styled,
+					...resolveFitStatus(parsed.fitStatus, sized, current()),
 					quantity: parsed.quantity,
 					unit: parsed.unit ?? base.unit,
 					status: parsed.status,
@@ -431,6 +456,76 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					stored.updatedAt = now();
 				}
 				return toDetail(stored);
+			});
+		}
+	};
+
+	const readProfile = (): Profile => {
+		const history = [...measurements.values()].sort(compareMeasurements);
+		return {
+			lengthUnit,
+			latest: latestMeasurements(history),
+			history,
+			currentSizes: SIZE_SYSTEMS.flatMap((system) => currentSizes.get(system) ?? [])
+		};
+	};
+
+	const profileService: ProfileService = {
+		get() {
+			return Promise.resolve(readProfile());
+		},
+		update(patch) {
+			return Promise.resolve().then(() => {
+				const data = parseOrThrow(profileUpdateSchema, patch);
+				const sizes = checkCurrentSizes(data.currentSizes ?? {});
+				const unit = data.lengthUnit ?? lengthUnit;
+				const stamp = now();
+				const added = (data.addMeasurements ?? []).map((entry, index) => {
+					const valueCm = toCm(entry.value, entry.unit ?? unit);
+					const error = measurementError(entry.kind, valueCm, entry.unit ?? unit);
+					if (error) {
+						throw new ValidationError([{ path: `addMeasurements.${index}.value`, message: error }]);
+					}
+					const measured: Measurement = {
+						id: ulid(),
+						kind: entry.kind,
+						valueCm,
+						measuredOn: entry.measuredOn ?? stamp.slice(0, 10),
+						createdAt: stamp
+					};
+					return measured;
+				});
+				for (const [index, id] of (data.removeMeasurements ?? []).entries()) {
+					if (!measurements.has(id)) {
+						throw new ValidationError([
+							{ path: `removeMeasurements.${index}`, message: `No measurement with id ${id}` }
+						]);
+					}
+				}
+				lengthUnit = unit;
+				for (const entry of added) measurements.set(entry.id, entry);
+				for (const id of data.removeMeasurements ?? []) measurements.delete(id);
+				const changed = new Set<SizeSystem>();
+				for (const [system, size] of sizes) {
+					if ((currentSizes.get(system)?.size ?? null) === size) continue;
+					changed.add(system);
+					if (size === null) currentSizes.delete(system);
+					else currentSizes.set(system, { sizeSystem: system, size, updatedAt: stamp });
+				}
+				let refitted = 0;
+				for (const stored of items.values()) {
+					if (!stored.sizeSystem || !changed.has(stored.sizeSystem)) continue;
+					const next = resolveFitStatus(undefined, stored, current(), stored);
+					if (
+						next.fitStatus === stored.fitStatus &&
+						next.fitStatusSource === stored.fitStatusSource
+					) {
+						continue;
+					}
+					Object.assign(stored, next);
+					refitted += 1;
+				}
+				return { profile: readProfile(), refitted };
 			});
 		}
 	};
@@ -549,6 +644,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 	return {
 		items: itemService,
 		photos: photoService,
+		profile: profileService,
 		photoIds: () => [...photos.keys()],
 		fetchedUrls
 	};

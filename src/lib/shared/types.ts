@@ -21,6 +21,14 @@ import {
 	type NumberField
 } from './styles';
 import { MAX_QUANTITY, UNITS, type Unit } from './units';
+import {
+	FIT_STATUS_FILTER_MESSAGE,
+	FIT_STATUSES,
+	findFitStatus,
+	readFitStatusFilter,
+	type FitSource,
+	type FitStatus
+} from './fit-status';
 
 export const CATEGORIES = [
 	'tops',
@@ -128,6 +136,13 @@ export interface Item {
 	heelShape: string | null;
 	heelHeight: number | null;
 	platformHeight: number | null;
+	/**
+	 * How the variant fits the user now (src/lib/shared/fit-status.ts). Null: unknown. Per
+	 * variant. Not `fit`, which is the cut of the garment.
+	 */
+	fitStatus: FitStatus | null;
+	/** inferred: from the size and the current size. manual: set by the user. Null when unknown. */
+	fitStatusSource: FitSource | null;
 	/** How many of the item: 1 or more. */
 	quantity: number;
 	/** The unit of the quantity (src/lib/shared/units.ts). */
@@ -286,6 +301,43 @@ const styleFilterShape = Object.fromEntries(
 	LIST_FIELDS.map((field) => [field, styleFilter])
 ) as Record<ListField, typeof styleFilter>;
 
+const FIT_STATUS_MESSAGE = `Choose one of: ${FIT_STATUSES.join(', ')}, or null to infer it from the size`;
+
+/**
+ * A fit status of a write. A value or a label sets it by hand. Null and '' clear the value set by
+ * hand, so the status comes from the size again. Absent stays absent.
+ */
+export const fitStatusSchema = z
+	.union([z.null(), z.string().trim().max(20)])
+	.optional()
+	.transform((value, ctx): FitStatus | null | undefined => {
+		if (value === undefined) return undefined;
+		if (value === null || value === '') return null;
+		const found = findFitStatus(value);
+		if (!found) {
+			ctx.addIssue({ code: 'custom', message: FIT_STATUS_MESSAGE });
+			return z.NEVER;
+		}
+		return found;
+	});
+
+/**
+ * A fit status filter: one word or a list. Each is a value, a label, or a shortcut: wearable
+ * (snug, fits, loose), outgrown (too small, too big) or unknown (no fit status).
+ */
+const fitStatusFilter = z
+	.union([trimmed.max(20), z.array(trimmed.max(20)).max(10)])
+	.optional()
+	.transform((value, ctx) => {
+		if (value === undefined) return undefined;
+		const match = readFitStatusFilter(Array.isArray(value) ? value : [value]);
+		if (!match) {
+			ctx.addIssue({ code: 'custom', message: FIT_STATUS_FILTER_MESSAGE });
+			return z.NEVER;
+		}
+		return match;
+	});
+
 /** A tag name: trimmed, lowercase, 1 to 40 characters. */
 export const tagNameSchema = trimmed.toLowerCase().min(1).max(40);
 
@@ -305,6 +357,7 @@ export const itemCreateSchema = z.object({
 	size: optionalText(OTHER_SIZE_MAX),
 	sizeWidth: sizeWidthSchema,
 	...styleInputShape,
+	fitStatus: fitStatusSchema,
 	quantity: quantitySchema.default(1),
 	/** When absent, the service picks one from the category and section (defaultUnit). */
 	unit: unitSchema.optional(),
@@ -341,6 +394,7 @@ export const itemUpdateSchema = z.object({
 	size: optionalText(OTHER_SIZE_MAX),
 	sizeWidth: sizeWidthSchema,
 	...styleInputShape,
+	fitStatus: fitStatusSchema,
 	quantity: quantitySchema.optional(),
 	unit: unitSchema.optional(),
 	status: statusSchema.optional(),
@@ -388,6 +442,7 @@ export const MAX_SEARCH_LIMIT = 500;
  *   notes or a tag name.
  * - fit, cut, rise, …: a style list field. One value or a list, each a key or a label. An item
  *   matches when its value is one of them.
+ * - fitStatus: one value or a list, with the shortcuts wearable, outgrown and unknown.
  * - section: exact match, ignore case.
  * - color: a palette color. Matches color or colorSecondary.
  * - tag: exact tag name.
@@ -408,6 +463,8 @@ export const itemFiltersSchema = z.object({
 	tag: tagNameSchema.optional(),
 	status: statusSchema.optional(),
 	...styleFilterShape,
+	/** How the variant fits now. See fitStatusFilter. */
+	fitStatus: fitStatusFilter,
 	includeArchived: z.boolean().default(false),
 	limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(DEFAULT_SEARCH_LIMIT),
 	offset: z.number().int().min(0).default(0)

@@ -26,6 +26,8 @@ const item: Item = {
 	sizeWidth: null,
 	...NO_STYLE,
 	fitNotes: null,
+	fitStatus: null,
+	fitStatusSource: null,
 	quantity: 1,
 	unit: 'each',
 	status: 'ok',

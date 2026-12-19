@@ -15,6 +15,8 @@ import {
 import { CATEGORIES, STATUSES } from '../../shared/types';
 import { SIZE_SYSTEMS, SIZE_WIDTHS } from '../../shared/sizes';
 import { UNITS } from '../../shared/units';
+import { FIT_SOURCES, FIT_STATUSES } from '../../shared/fit-status';
+import { LENGTH_UNITS, MEASUREMENTS } from '../../shared/profile';
 
 /**
  * One row per person who signed in. The id is the Pocket ID user id (`sub`), "dev" with
@@ -78,6 +80,16 @@ export const item = sqliteTable(
 		heelShape: text('heel_shape'),
 		heelHeight: real('heel_height'),
 		platformHeight: real('platform_height'),
+		/**
+		 * How the variant fits the user now (src/lib/shared/fit-status.ts). Null: unknown. Per
+		 * variant. Not the `fit` style field, which is the cut of the garment.
+		 */
+		fitStatus: text('fit_status', { enum: FIT_STATUSES }),
+		/**
+		 * inferred: from the size and the user's current size, kept up to date by the item service.
+		 * manual: set by the user, never changed by inference. Null when fit_status is null.
+		 */
+		fitStatusSource: text('fit_status_source', { enum: FIT_SOURCES }),
 		/** 1 or more. */
 		quantity: integer('quantity').notNull().default(1),
 		/** A key of UNITS (src/lib/shared/units.ts). */
@@ -93,6 +105,7 @@ export const item = sqliteTable(
 		index('item_owner_category_section_idx').on(table.ownerId, table.category, table.section),
 		index('item_status_idx').on(table.status),
 		index('item_group_idx').on(table.groupId),
+		index('item_owner_fit_status_idx').on(table.ownerId, table.fitStatus),
 		check(
 			'item_category_check',
 			sql`${table.category} in ('tops', 'bottoms', 'dresses_skirts', 'outerwear', 'shoes', 'underwear', 'sleep_lounge', 'accessories')`
@@ -207,3 +220,52 @@ export const mcpGrant = sqliteTable(
 );
 
 export type McpGrantRow = typeof mcpGrant.$inferSelect;
+
+/**
+ * The profile of a user: one row per user, made at the first write. Only profile.ts writes the
+ * profile tables. A user who never wrote one has the defaults of EMPTY_PROFILE.
+ */
+export const profile = sqliteTable('profile', {
+	/** The user (user.id). Not a foreign key, the same as item.owner_id. */
+	ownerId: text('owner_id').primaryKey(),
+	/** The unit to show lengths in. Lengths are stored in cm. */
+	lengthUnit: text('length_unit', { enum: LENGTH_UNITS }).notNull().default('in'),
+	updatedAt: text('updated_at').notNull()
+});
+
+/** One body measurement on one day. The rows of a user make the history. */
+export const measurement = sqliteTable(
+	'measurement',
+	{
+		/** ULID. */
+		id: text('id').primaryKey(),
+		ownerId: text('owner_id').notNull(),
+		kind: text('kind', { enum: MEASUREMENTS }).notNull(),
+		/** The length in cm, rounded to a tenth. */
+		valueCm: real('value_cm').notNull(),
+		/** Date as YYYY-MM-DD. */
+		measuredOn: text('measured_on').notNull(),
+		createdAt: text('created_at').notNull()
+	},
+	(table) => [index('measurement_owner_kind_idx').on(table.ownerId, table.kind)]
+);
+
+/**
+ * The size that fits a user now in one size system. A guideline: it sets the inferred fit status
+ * of the variants in that system (src/lib/shared/fit-status.ts).
+ */
+export const currentSize = sqliteTable(
+	'current_size',
+	{
+		ownerId: text('owner_id').notNull(),
+		sizeSystem: text('size_system', { enum: SIZE_SYSTEMS }).notNull(),
+		/** In the spelling of the system's list (normalizeSize). */
+		size: text('size').notNull(),
+		updatedAt: text('updated_at').notNull()
+	},
+	(table) => [primaryKey({ columns: [table.ownerId, table.sizeSystem] })]
+);
+
+export type ProfileRow = typeof profile.$inferSelect;
+export type MeasurementRow = typeof measurement.$inferSelect;
+export type CurrentSizeRow = typeof currentSize.$inferSelect;

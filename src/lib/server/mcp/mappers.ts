@@ -32,6 +32,23 @@ import {
 	type StyleSpec
 } from '../../shared/styles';
 import type { ValidationIssue } from '../errors';
+import {
+	FIT_STATUS_HINTS,
+	FIT_STATUS_LABELS,
+	FIT_STATUS_SHORTCUTS,
+	FIT_STATUSES,
+	fitStatusText,
+	type FitStatus
+} from '../../shared/fit-status';
+import {
+	formatLength,
+	fromCm,
+	MEASUREMENT_LABELS,
+	type Measurement,
+	type MeasurementInput,
+	type Profile,
+	type ProfileUpdate
+} from '../../shared/profile';
 
 /** Changes one camelCase name to snake_case. `colorSecondary` becomes `color_secondary`. */
 export function toSnake(name: string): string {
@@ -92,6 +109,7 @@ export interface ItemFieldsInput extends StyleInput {
 	size_system?: SizeSystem | null;
 	size?: string | null;
 	size_width?: SizeWidth | null;
+	fit_status?: FitStatus | null;
 	quantity?: number;
 	unit?: ItemCreate['unit'];
 	status?: ItemCreate['status'];
@@ -126,6 +144,7 @@ function toItemFields(input: ItemFieldsInput): ItemUpdate {
 		heelShape: input.heel_shape,
 		heelHeight: input.heel_height,
 		platformHeight: input.platform_height,
+		fitStatus: input.fit_status,
 		quantity: input.quantity,
 		unit: input.unit,
 		status: input.status,
@@ -185,6 +204,7 @@ export interface FiltersInput {
 	sleeve?: string | string[];
 	heel?: string | string[];
 	heel_shape?: string | string[];
+	fit_status?: string | string[];
 	include_archived?: boolean;
 }
 
@@ -198,6 +218,7 @@ export function toFilters(input: FiltersInput, limit?: number): ItemFilters {
 		size: input.size,
 		tag: input.tag,
 		status: input.status,
+		fitStatus: input.fit_status,
 		...Object.fromEntries(
 			LIST_FIELDS.map((field) => [field, input[STYLE_FIELD_KEYS[field] as keyof FiltersInput]])
 		),
@@ -218,6 +239,7 @@ export function toVariantRow(item: Item): Record<string, unknown> {
 		color_secondary: item.colorSecondary,
 		...sizeOutput(item),
 		...(item.fit ? { fit: item.fit } : {}),
+		...(item.fitStatus ? fitStatusOutput(item) : {}),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
@@ -247,6 +269,14 @@ export function styleOutput(item: Item): Record<string, unknown> {
 		fit_notes: item.fitNotes,
 		style: rows.length > 0 ? rows.map((row) => `${row.label}: ${row.value}`).join('\n') : null
 	};
+}
+
+/**
+ * The fit status of an item for the MCP output: the value and where it came from. Unknown is
+ * null.
+ */
+export function fitStatusOutput(item: Item): Record<string, unknown> {
+	return { fit_status: item.fitStatus, fit_status_source: item.fitStatusSource };
 }
 
 /** The size fields of an item for the MCP output, with the long label. */
@@ -295,6 +325,7 @@ export function toSearchRow(item: Item): Record<string, unknown> {
 		model: item.model,
 		...sizeOutput(item),
 		...setStyles(item, STYLE_FIELDS),
+		...(item.fitStatus ? fitStatusOutput(item) : {}),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
@@ -318,6 +349,8 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 		color_secondary: item.colorSecondary,
 		...sizeOutput(item),
 		...styleOutput(item),
+		...fitStatusOutput(item),
+		fit_status_label: fitStatusText(item),
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
@@ -395,4 +428,86 @@ export function toSizeSystemsOutput(): Record<string, unknown>[] {
 			? { widths: 'size_width: narrow, wide or extra_wide. Null is regular' }
 			: {})
 	}));
+}
+
+/** The fit status values with their meaning and the filter shortcuts, for list_sections. */
+export function toFitStatusesOutput(): Record<string, unknown> {
+	return {
+		values: FIT_STATUSES.map((value) => ({
+			fit_status: value,
+			label: FIT_STATUS_LABELS[value],
+			meaning: FIT_STATUS_HINTS[value]
+		})),
+		filter_shortcuts: Object.fromEntries(
+			FIT_STATUS_SHORTCUTS.map((shortcut) => [
+				shortcut,
+				shortcut === 'wearable'
+					? 'snug, fits, loose'
+					: shortcut === 'outgrown'
+						? 'too_small, too_big'
+						: 'no fit status'
+			])
+		)
+	};
+}
+
+/** One measurement for the MCP output: in the unit of the profile, and in cm. */
+function measurementOutput(
+	entry: Measurement,
+	unit: Profile['lengthUnit']
+): Record<string, unknown> {
+	return {
+		id: entry.id,
+		kind: entry.kind,
+		value: fromCm(entry.valueCm, unit),
+		unit,
+		value_cm: entry.valueCm,
+		label: `${MEASUREMENT_LABELS[entry.kind]}: ${formatLength(entry.valueCm, unit)}`,
+		measured_on: entry.measuredOn
+	};
+}
+
+/** The profile for get_profile and update_profile. */
+export function toProfileOutput(profile: Profile): Record<string, unknown> {
+	return {
+		length_unit: profile.lengthUnit,
+		measurements: profile.latest.map((entry) => measurementOutput(entry, profile.lengthUnit)),
+		history: profile.history.map((entry) => measurementOutput(entry, profile.lengthUnit)),
+		current_sizes: Object.fromEntries(
+			profile.currentSizes.map((entry) => [entry.sizeSystem, entry.size])
+		)
+	};
+}
+
+/** The update_profile input, as the MCP tool takes it. */
+export interface ProfileInput {
+	length_unit?: Profile['lengthUnit'];
+	add_measurements?: {
+		kind: MeasurementInput['kind'];
+		value: number;
+		unit?: Profile['lengthUnit'];
+		measured_on?: string;
+	}[];
+	remove_measurement_ids?: string[];
+	current_sizes?: Partial<Record<SizeSystem, string | null | undefined>>;
+}
+
+export function toProfileUpdate(input: ProfileInput): ProfileUpdate {
+	const update: ProfileUpdate = {};
+	if (input.length_unit) update.lengthUnit = input.length_unit;
+	if (input.add_measurements) {
+		update.addMeasurements = input.add_measurements.map((entry) => ({
+			kind: entry.kind,
+			value: entry.value,
+			unit: entry.unit,
+			measuredOn: entry.measured_on
+		}));
+	}
+	if (input.remove_measurement_ids) update.removeMeasurements = input.remove_measurement_ids;
+	if (input.current_sizes) {
+		update.currentSizes = Object.fromEntries(
+			Object.entries(input.current_sizes).filter(([, value]) => value !== undefined)
+		);
+	}
+	return update;
 }

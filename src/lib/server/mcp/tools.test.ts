@@ -716,3 +716,105 @@ describe('styles', () => {
 		expect(categories.find((entry) => entry.category === 'accessories')?.style_fields).toEqual({});
 	});
 });
+
+describe('profile and fit status', () => {
+	const skirt = (size: string, extra: Partial<ItemCreate> = {}) =>
+		make({
+			category: 'dresses_skirts',
+			section: 'Skirts',
+			name: `Skirt ${size}`,
+			sizeSystem: 'womens_plus_numeric',
+			size,
+			...extra
+		});
+
+	it('get_profile starts empty', async () => {
+		expect(firstJson(await call('get_profile'))).toEqual({
+			length_unit: 'in',
+			measurements: [],
+			history: [],
+			current_sizes: {}
+		});
+	});
+
+	it('update_profile adds measurements, sets current sizes and refits the variants', async () => {
+		const small = await skirt('20W');
+		const same = await skirt('22W');
+		const body = firstJson(
+			await call('update_profile', {
+				add_measurements: [
+					{ kind: 'waist', value: 40, measured_on: '2026-12-01' },
+					{ kind: 'hip', value: 132, unit: 'cm', measured_on: '2026-12-01' }
+				],
+				current_sizes: { womens_plus_numeric: '22w', bra: '40DD' }
+			})
+		);
+		expect(body.refitted).toBe(2);
+		expect(body.current_sizes).toEqual({ womens_plus_numeric: '22W', bra: '40DD' });
+		expect(body.measurements).toEqual([
+			expect.objectContaining({ kind: 'waist', value: 40, unit: 'in', value_cm: 101.6 }),
+			expect.objectContaining({ kind: 'hip', value: 52, unit: 'in', value_cm: 132 })
+		]);
+		const found = firstJson(await call('search_items', { fit_status: 'outgrown' }));
+		expect(found.total_groups).toBe(1);
+		expect(JSON.stringify(found)).toContain(small.id);
+		const item = firstJson(await call('get_item', { id: same.id }));
+		expect(item).toMatchObject({
+			fit_status: 'fits',
+			fit_status_source: 'inferred',
+			fit_status_label: 'Fits (inferred)'
+		});
+	});
+
+	it('update_profile refuses a bad size with the valid ones', async () => {
+		const result = await call('update_profile', { current_sizes: { womens_plus_numeric: '23W' } });
+		expect(result.isError).toBe(true);
+		expect(texts(result)[0]).toMatch(/current_sizes\.womens_plus_numeric: .*22W/);
+	});
+
+	it('update_item sets a manual fit status that a new current size keeps', async () => {
+		const item = await skirt('22W');
+		const changed = firstJson(await call('update_item', { id: item.id, fit_status: 'snug' }));
+		expect(changed).toMatchObject({ fit_status: 'snug', fit_status_source: 'manual' });
+		await call('update_profile', { current_sizes: { womens_plus_numeric: '26W' } });
+		expect(firstJson(await call('get_item', { id: item.id }))).toMatchObject({
+			fit_status: 'snug',
+			fit_status_source: 'manual'
+		});
+		const reset = firstJson(await call('update_item', { id: item.id, fit_status: null }));
+		expect(reset).toMatchObject({ fit_status: 'too_small', fit_status_source: 'inferred' });
+	});
+
+	it('search_items and contact_sheet filter by fit status, with the shortcuts', async () => {
+		await call('update_profile', { current_sizes: { womens_plus_numeric: '22W' } });
+		await skirt('20W');
+		await skirt('22W', { fitStatus: 'loose' });
+		await make({ name: 'Tee' }, true);
+		const wearable = firstJson(await call('search_items', { fit_status: 'wearable' }));
+		expect(wearable.total_groups).toBe(1);
+		const groups = wearable.groups as { variants: Record<string, unknown>[] }[];
+		expect(groups[0].variants[0]).toMatchObject({
+			fit_status: 'loose',
+			fit_status_source: 'manual'
+		});
+		const list = firstJson(await call('search_items', { fit_status: ['too_small', 'unknown'] }));
+		expect(list.total_groups).toBe(2);
+		const sheet = await call('contact_sheet', { fit_status: 'unknown' });
+		expect(texts(sheet).join('\n')).toMatch(/1 items/);
+		const bad = await call('search_items', { fit_status: 'tight' });
+		expect(bad.isError).toBe(true);
+	});
+
+	it('list_sections lists the fit status values and shortcuts', async () => {
+		const body = firstJson(await call('list_sections'));
+		const fit = body.fit_statuses as { values: { fit_status: string }[]; filter_shortcuts: object };
+		expect(fit.values.map((v) => v.fit_status)).toEqual([
+			'too_small',
+			'snug',
+			'fits',
+			'loose',
+			'too_big'
+		]);
+		expect(Object.keys(fit.filter_shortcuts)).toEqual(['wearable', 'outgrown', 'unknown']);
+	});
+});
