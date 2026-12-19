@@ -63,18 +63,20 @@
 		return async ({ result }) => {
 			if (result.type === 'success') {
 				toast.success(
-					picked ? `Fit set to ${FIT_STATUS_LABELS[picked as FitStatus]}` : 'Fit is inferred again'
+					picked
+						? `Sizing set to ${FIT_STATUS_LABELS[picked as FitStatus]}`
+						: 'Sizing is inferred again'
 				);
 				await invalidateAll();
 				return;
 			}
 			value = item.fitStatus ?? '';
-			toast.error('The fit did not change. Try again.');
+			toast.error('The sizing did not change. Try again.');
 		};
 	}}
 >
 	<div class="flex items-baseline justify-between gap-2">
-		<span class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Fit now</span>
+		<span class="text-xs font-medium tracking-wide text-muted-foreground uppercase">Sizing</span>
 		{#if inferred}
 			<span class="text-xs text-muted-foreground">Inferred</span>
 		{/if}
@@ -84,7 +86,7 @@
 		variant="outline"
 		spacing={1}
 		bind:value={() => value, change}
-		aria-label="Fit now"
+		aria-label="Sizing"
 		class={segmentRow(FIT_STATUSES.length)}
 	>
 		{#each FIT_STATUSES as status (status)}

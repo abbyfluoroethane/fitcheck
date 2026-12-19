@@ -31,7 +31,7 @@ const item = (category: Category, section: string, set: Partial<StyleValues>) =>
 
 describe('lists', () => {
 	it('keeps the order of each list, smallest or lowest first', () => {
-		expect(values(FITS)).toEqual(['fitted', 'regular', 'loose', 'oversized']);
+		expect(values(FITS)).toEqual(['fitted', 'regular', 'relaxed', 'oversized']);
 		expect(values(LENGTHS.dress)).toEqual([
 			'micro',
 			'mini',
@@ -115,7 +115,7 @@ describe('normalizeStyle', () => {
 		['length', 'Above the knee', 'above_knee'],
 		['length', 'mid-thigh', 'mid_thigh'],
 		['fit', 'Regular fit', 'regular'],
-		['fit', 'relaxed', 'loose'],
+		['fit', 'loose', 'relaxed'],
 		['fit', 'Fitted', 'fitted'],
 		['fit', 'tight', 'fitted'],
 		['fit', 'Tight fit', 'fitted'],
@@ -193,10 +193,10 @@ describe('display', () => {
 
 	it('gives rows in form order, then the fields the category does not offer', () => {
 		const rows = styleRows(
-			item('tops', 'T-shirts', { neckline: 'crew', fit: 'loose', cut: 'straight' })
+			item('tops', 'T-shirts', { neckline: 'crew', fit: 'relaxed', cut: 'straight' })
 		);
 		expect(rows).toEqual([
-			{ field: 'fit', label: 'Fit', value: 'Loose' },
+			{ field: 'fit', label: 'Fit', value: 'Relaxed' },
 			{ field: 'neckline', label: 'Neckline', value: 'Crew' },
 			{ field: 'cut', label: 'Cut', value: 'Straight' }
 		]);
@@ -227,7 +227,7 @@ describe('display', () => {
 describe('parseLegacyStyle', () => {
 	it.each([
 		['tops', 'T-shirts', 'Regular fit', { fit: 'regular' }, null],
-		['tops', 'T-shirts', 'A bit loose', { fit: 'loose' }, null],
+		['tops', 'T-shirts', 'A bit loose', { fit: 'relaxed' }, null],
 		['bottoms', 'Jeans', 'High rise, straight leg', { rise: 'high', cut: 'straight' }, null],
 		['bottoms', 'Shorts', 'Mid rise, 5 in inseam', { rise: 'mid', inseam: 5 }, null],
 		['dresses_skirts', 'Skirts', 'Above the knee', { length: 'above_knee' }, null],

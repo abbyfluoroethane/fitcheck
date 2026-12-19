@@ -95,7 +95,7 @@ const options = (...labels: string[]): StyleOption[] =>
 /**
  * The cut of a garment: how it is made to sit on a body. Not how it fits the wearer now.
  */
-export const FITS = options('Fitted', 'Regular', 'Loose', 'Oversized');
+export const FITS = options('Fitted', 'Regular', 'Relaxed', 'Oversized');
 export const CUTS = options(
 	'Skinny',
 	'Slim',
@@ -334,8 +334,9 @@ const SUFFIX_WORDS: Partial<Record<ListField, string[]>> = {
 
 /** Other spellings, after squash. */
 const ALIASES: Partial<Record<ListField, Record<string, string>>> = {
-	// "tight" was the old key of fitted. "snug" is a fit status, not a cut, so it has no alias.
-	fit: { tight: 'fitted', relaxed: 'loose', oversize: 'oversized' },
+	// "tight" was the old key of fitted, "loose" the old key of relaxed. "snug" and "loose" are
+	// also sizing values (fit status), how an item fits the user now, not a cut.
+	fit: { tight: 'fitted', loose: 'relaxed', oversize: 'oversized' },
 	cut: { boot: 'bootcut', flared: 'flare', wide: 'wide_leg' },
 	rise: { ultra: 'ultra_high', superhigh: 'ultra_high', extrahigh: 'ultra_high' },
 	length: { kneelength: 'knee', aboveknee: 'above_knee', floorlength: 'floor', ankle: 'ankle' },

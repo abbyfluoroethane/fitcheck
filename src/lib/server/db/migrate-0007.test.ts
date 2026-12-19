@@ -75,7 +75,7 @@ describe('migration 0007', () => {
 		openDb(file, path.resolve('drizzle'));
 		expect(readRows(file)).toEqual([
 			{ fit: 'regular' },
-			{ fit: 'loose' },
+			{ fit: 'relaxed' },
 			{ rise: 'high', cut: 'straight' },
 			{ rise: 'mid', inseam: 5 },
 			{ length: 'above_knee' },

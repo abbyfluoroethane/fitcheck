@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The filter controls of the closet. On a wide screen (`row`) the main filters sit in one row:
-	// section, color, size and status, then "More filters" with the fit now, the style filters,
+	// section, color, size and status, then "More filters" with the sizing, the style filters,
 	// the tag and "No photo", then "Clear all". In the drawer on a phone (`stack`) they stack, each with a
 	// label, and the status is a segmented row. A control that is set stands out; one that is not
 	// stays quiet.
@@ -225,10 +225,10 @@
 	{/if}
 {/snippet}
 
-<!-- Fit now, the style filters, the tag and "No photo": in the drawer, and in "More filters". -->
+<!-- Sizing, the style filters, the tag and "No photo": in the drawer, and in "More filters". -->
 {#snippet moreFields()}
 	<Field.Field>
-		<Field.Label id={id('fit-status')}>Fit now</Field.Label>
+		<Field.Label id={id('fit-status')}>Sizing</Field.Label>
 		<FitStatusFilter {closet} id={id('fit-status')} />
 		{#if closet.fitStatus.length === 0}
 			<Field.Description class="text-xs">

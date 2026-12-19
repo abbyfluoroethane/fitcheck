@@ -438,10 +438,10 @@ export function describeItemServiceContract(name: string, makeService: () => Ite
 
 			it('shares the group fields with every variant, and keeps fit per variant', async () => {
 				const base = await jeans({ cut: 'straight', fit: 'regular' });
-				const other = await items.addVariant(base.id, { color: 'black', fit: 'loose' });
-				expect(other).toMatchObject({ cut: 'straight', fit: 'loose' });
+				const other = await items.addVariant(base.id, { color: 'black', fit: 'relaxed' });
+				expect(other).toMatchObject({ cut: 'straight', fit: 'relaxed' });
 				await items.update(base.id, { cut: 'bootcut', fit: 'fitted' });
-				expect(await items.get(other.id)).toMatchObject({ cut: 'bootcut', fit: 'loose' });
+				expect(await items.get(other.id)).toMatchObject({ cut: 'bootcut', fit: 'relaxed' });
 			});
 
 			it('clears a field with null or an empty string, and leaves absent fields', async () => {

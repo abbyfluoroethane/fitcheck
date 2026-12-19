@@ -265,7 +265,7 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 	if (state.fitStatus.length > 0)
 		out.push({
 			key: 'fitStatus',
-			label: `Fit now: ${state.fitStatus.map((value) => FIT_STATUS_LABELS[value]).join(', ')}`,
+			label: `Sizing: ${state.fitStatus.map((value) => FIT_STATUS_LABELS[value]).join(', ')}`,
 			without: { ...state, fitStatus: [] }
 		});
 	if (state.tag)
@@ -301,7 +301,7 @@ export function itemAndStyleCount(items: number, cards: number): string {
 	return `${itemCount(items)} · ${cards} ${cards === 1 ? 'style' : 'styles'}`;
 }
 
-/** The filters that the closet keeps behind "More filters": fit now, style, tag and no photo. */
+/** The filters that the closet keeps behind "More filters": sizing, style, tag and no photo. */
 export const MORE_FILTER_KEYS: readonly ActiveFilter['key'][] = [
 	'fitStatus',
 	...LIST_FIELDS,

@@ -166,7 +166,7 @@ const variantFields = {
 		.nullable()
 		.optional()
 		.describe(
-			`The cut, how the garment is made to sit on a body: ${keys(FITS)}. "tight" still reads as fitted. Null clears it. Free text goes in fit_notes`
+			`The cut, like a store's "relaxed fit": ${keys(FITS)}. Not how it fits the user now: that is fit_status (shown as "Sizing"). "tight" reads as fitted and "loose" as relaxed. Null clears it. Free text goes in fit_notes`
 		),
 	fit_notes: z
 		.string()

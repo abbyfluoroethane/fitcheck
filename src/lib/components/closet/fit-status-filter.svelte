@@ -26,7 +26,7 @@
 	variant="outline"
 	spacing={2}
 	aria-labelledby={id}
-	aria-label={id ? undefined : 'Fit now'}
+	aria-label={id ? undefined : 'Sizing'}
 	bind:value={() => closet.fitStatus, pick}
 	class={cn('w-full flex-wrap', className)}
 >
