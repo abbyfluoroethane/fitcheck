@@ -174,7 +174,11 @@ export function resolveFitStatus(
 	before: FitStatusFields = NO_FIT_STATUS
 ): FitStatusFields {
 	if (input) return { fitStatus: input, fitStatusSource: 'manual' };
-	if (input === undefined && before.fitStatusSource === 'manual') return before;
+	// Only the two fit status fields: `before` can be a whole item row, and the caller merges
+	// the result into its changes.
+	if (input === undefined && before.fitStatusSource === 'manual') {
+		return { fitStatus: before.fitStatus, fitStatusSource: before.fitStatusSource };
+	}
 	const inferred = inferFitStatus(size, currentSizes);
 	return inferred
 		? { fitStatus: inferred, fitStatusSource: 'inferred' }
