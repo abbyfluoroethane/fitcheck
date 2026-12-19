@@ -88,7 +88,7 @@ describe('saveItem with style fields', () => {
 			category: 'bottoms',
 			section: 'Jeans',
 			name: 'Jeans',
-			fit: 'loose',
+			fit: 'relaxed',
 			cut: 'straight',
 			fitNotes: 'Long'
 		});
@@ -129,11 +129,11 @@ describe('addVariant', () => {
 		const result = await addVariant(
 			services,
 			item.id,
-			form({ color: 'black', fit: 'loose', fitNotes: 'Size up' })
+			form({ color: 'black', fit: 'relaxed', fitNotes: 'Size up' })
 		);
 		expect(result.ok).toBe(true);
 		if (result.ok) {
-			expect(result.item).toMatchObject({ fit: 'loose', fitNotes: 'Size up', cut: 'straight' });
+			expect(result.item).toMatchObject({ fit: 'relaxed', fitNotes: 'Size up', cut: 'straight' });
 		}
 	});
 });

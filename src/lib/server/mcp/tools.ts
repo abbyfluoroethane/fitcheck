@@ -87,7 +87,7 @@ export function registerTools(server: McpServer, services: Services): void {
 			description:
 				'Find clothes in the wardrobe by text, category, section, color, size, tag, status, style field (fit, cut, length and the rest) or fit_status. ' +
 				'A style filter takes one value or a list, and matches any of them. ' +
-				'fit_status is how a variant fits the user now. Use fit_status "wearable" for what the user can wear today, and "outgrown" for what no longer fits. ' +
+				'fit is the cut of the garment (a store\'s "relaxed fit"). fit_status, shown as "Sizing", is how a variant fits the user now. Use fit_status "wearable" for what the user can wear today, and "outgrown" for what no longer fits. ' +
 				'All filters combine with AND. Results come as groups: one base item (name, brand, model, ' +
 				'category, section, the style fields that are set) with the variants that match (each variant has its own id, color, size, fit, fit_status and status). ' +
 				'Returns compact JSON: no images and no notes. "total_groups" is the count of all matching groups, ' +
@@ -211,7 +211,7 @@ export function registerTools(server: McpServer, services: Services): void {
 				'Change fields of one item. Give only the fields to change. Fields that are absent do not change. ' +
 				'category, section, name, brand, model and the style fields but fit are shared by all variants of the group: a change to one changes all of them. ' +
 				'Style fields take a key or a label. Null clears a field. ' +
-				'fit_status is per variant: how it fits the user now. A value set here is manual and always wins over inference. Null goes back to the inferred value. ' +
+				'fit_status (shown as "Sizing") is per variant: how it fits the user now, not the cut. A value set here is manual and always wins over inference. Null goes back to the inferred value. ' +
 				'To confirm an inferred fit_status, set the same value. ' +
 				'"tags" replaces the full tag list. Returns the changed item as JSON.',
 			inputSchema: updateItemShape,

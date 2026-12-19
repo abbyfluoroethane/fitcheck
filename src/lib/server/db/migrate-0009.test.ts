@@ -65,7 +65,8 @@ describe('migration 0009', () => {
 			'fitted',
 			'fitted',
 			'fitted',
-			'loose',
+			// 0011 then renames loose to relaxed.
+			'relaxed',
 			'fitted',
 			'regular',
 			null
@@ -75,5 +76,22 @@ describe('migration 0009', () => {
 			n: 0
 		});
 		db.close();
+	});
+});
+
+describe('migration 0011', () => {
+	it('renames loose to relaxed, after 0009 renamed tight to fitted', () => {
+		const file = oldDatabase([
+			['tops', 'T-shirts', 'G0', 'loose'],
+			['bottoms', 'Shorts', 'G1', 'loose'],
+			['tops', 'T-shirts', 'G2', 'tight'],
+			['tops', 'T-shirts', 'G3', 'oversized'],
+			['tops', 'T-shirts', 'G4', null]
+		]);
+		openDb(file, path.resolve('drizzle'));
+		expect(fits(file)).toEqual(['relaxed', 'relaxed', 'fitted', 'oversized', null]);
+		// A second open changes nothing.
+		openDb(file, path.resolve('drizzle'));
+		expect(fits(file)).toEqual(['relaxed', 'relaxed', 'fitted', 'oversized', null]);
 	});
 });

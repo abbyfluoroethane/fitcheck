@@ -570,14 +570,14 @@ describe('styles', () => {
 		expect(result.isError).toBeFalsy();
 		const body = firstJson(result);
 		expect(body).toMatchObject({
-			fit: 'loose',
+			fit: 'relaxed',
 			cut: 'wide_leg',
 			rise: 'high',
 			length: 'full',
 			inseam: null,
 			heel_height: null,
 			fit_notes: 'Stretchy',
-			style: 'Fit: Loose\nCut: Wide leg\nRise: High\nLength: Full'
+			style: 'Fit: Relaxed\nCut: Wide leg\nRise: High\nLength: Full'
 		});
 		expect(body).not.toHaveProperty('heelHeight');
 	});
@@ -628,7 +628,7 @@ describe('styles', () => {
 		const item = await make({ name: 'Tee' });
 		const result = await call('update_item', { id: item.id, fit: 'Shapeless on her' });
 		expect(result.isError).toBe(true);
-		expect(texts(result)[0]).toMatch(/fit: choose one of fitted, regular, loose, oversized/);
+		expect(texts(result)[0]).toMatch(/fit: choose one of fitted, regular, relaxed, oversized/);
 		expect(texts(result)[0]).toContain('fit_notes');
 		const variant = await call('add_variant', { base_id: item.id, fit: 'a bit baggy' });
 		expect(texts(variant)[0]).toContain('fit_notes');
@@ -699,7 +699,7 @@ describe('styles', () => {
 		}[];
 		const bottoms = categories.find((entry) => entry.category === 'bottoms');
 		expect(Object.keys(bottoms?.style_fields ?? {})).toEqual(['fit', 'cut', 'rise', 'length']);
-		expect(bottoms?.style_fields.fit).toEqual(['fitted', 'regular', 'loose', 'oversized']);
+		expect(bottoms?.style_fields.fit).toEqual(['fitted', 'regular', 'relaxed', 'oversized']);
 		const shorts = bottoms?.sections.find((entry) => entry.section === 'Shorts');
 		expect(shorts?.style_fields?.length).toEqual(['micro', 'short', 'mid_thigh', 'bermuda']);
 		expect(String(shorts?.style_fields?.inseam)).toMatch(/1 to 12/);

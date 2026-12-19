@@ -37,7 +37,7 @@ describe('fit status in the closet', () => {
 		const state = parse('fitStatus=fits&fitStatus=snug');
 		expect(closetUrl(state)).toBe('/closet?fitStatus=snug&fitStatus=fits');
 		expect(closetUrl(parse('outgrown=1'))).toBe('/closet?outgrown=1');
-		expect(activeFilters(state).map((f) => f.label)).toEqual(['Fit now: Snug, Fits']);
+		expect(activeFilters(state).map((f) => f.label)).toEqual(['Sizing: Snug, Fits']);
 		expect(activeFilters(parse('outgrown=1')).map((f) => f.label)).toEqual(['Show outgrown']);
 		expect(clearFilters(parse('fitStatus=fits&outgrown=1'))).toMatchObject({
 			fitStatus: [],
@@ -183,27 +183,29 @@ describe('style filters', () => {
 		expect(parse('category=bottoms&cut=baggy&cut=baggy&cut=puffy').style).toEqual({
 			cut: ['baggy']
 		});
-		expect(parse('cut=straight&fit=loose').style).toEqual({ fit: ['loose'] });
+		expect(parse('cut=straight&fit=relaxed').style).toEqual({ fit: ['relaxed'] });
 		expect(parse('category=tops&cut=straight').style).toEqual({});
 		expect(parse('category=bottoms&section=Shorts&cut=straight').style).toEqual({});
-		expect(parse('category=shoes&fit=loose').style).toEqual({});
+		expect(parse('category=shoes&fit=relaxed').style).toEqual({});
 		expect(parse('category=bottoms&cut=').style).toEqual({});
 	});
 
 	it('writes one parameter per value and round trips', () => {
-		const state = parse('category=bottoms&section=Jeans&cut=wide_leg&cut=straight&fit=loose');
+		const state = parse('category=bottoms&section=Jeans&cut=wide_leg&cut=straight&fit=relaxed');
 		const url = closetUrl(state);
-		expect(url).toBe('/closet?category=bottoms&section=Jeans&fit=loose&cut=straight&cut=wide_leg');
+		expect(url).toBe(
+			'/closet?category=bottoms&section=Jeans&fit=relaxed&cut=straight&cut=wide_leg'
+		);
 		expect(parseClosetState(new URL(url, 'http://x').searchParams)).toEqual(state);
 	});
 
 	it('drops the filters that a new category does not offer', () => {
-		const state = parse('category=bottoms&cut=straight&fit=loose');
-		expect(closetUrl({ ...state, category: 'tops' })).toBe('/closet?category=tops&fit=loose');
+		const state = parse('category=bottoms&cut=straight&fit=relaxed');
+		expect(closetUrl({ ...state, category: 'tops' })).toBe('/closet?category=tops&fit=relaxed');
 		expect(closetUrl({ ...state, category: 'shoes' })).toBe('/closet?category=shoes');
-		expect(closetUrl({ ...state, category: null })).toBe('/closet?fit=loose');
+		expect(closetUrl({ ...state, category: null })).toBe('/closet?fit=relaxed');
 		expect(closetUrl({ ...state, section: 'Shorts' })).toBe(
-			'/closet?category=bottoms&section=Shorts&fit=loose'
+			'/closet?category=bottoms&section=Shorts&fit=relaxed'
 		);
 	});
 
@@ -234,7 +236,7 @@ describe('style filters', () => {
 	});
 
 	it('clearFilters clears the style filters', () => {
-		const state = parse('category=bottoms&cut=straight&fit=loose');
+		const state = parse('category=bottoms&cut=straight&fit=relaxed');
 		expect(clearFilters(state).style).toEqual({});
 		expect(closetUrl(clearFilters(state))).toBe('/closet?category=bottoms');
 	});
@@ -470,7 +472,7 @@ describe('loadCloset', () => {
 		const services = await setup();
 		const [blue] = await services.items.search({ text: 'Blue jeans' });
 		const [black] = await services.items.search({ text: 'Black jeans' });
-		await services.items.update(blue.id, { cut: 'straight', fit: 'loose' });
+		await services.items.update(blue.id, { cut: 'straight', fit: 'relaxed' });
 		await services.items.update(black.id, { cut: 'wide_leg', fit: 'fitted' });
 		const names = async (query: string) =>
 			(await loadCloset(services, url(query))).items.map((i) => i.name).sort();

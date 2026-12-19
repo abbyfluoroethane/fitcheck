@@ -85,7 +85,7 @@ describe('itemFacts', () => {
 			...item,
 			category: 'bottoms',
 			section: 'Jeans',
-			fit: 'loose',
+			fit: 'relaxed',
 			cut: 'wide_leg',
 			rise: 'high',
 			fitNotes: 'Long on me'
@@ -93,7 +93,7 @@ describe('itemFacts', () => {
 		const [sizeFit] = itemFacts(jeans).groups;
 		expect(sizeFit.facts.map(({ label, value }) => ({ label, value }))).toEqual([
 			{ label: 'Size', value: "Women's M" },
-			{ label: 'Fit', value: 'Loose' },
+			{ label: 'Fit', value: 'Relaxed' },
 			{ label: 'Cut', value: 'Wide leg' },
 			{ label: 'Rise', value: 'High' },
 			{ label: 'Fit notes', value: 'Long on me' }
