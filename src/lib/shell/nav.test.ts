@@ -37,6 +37,7 @@ describe('navSection', () => {
 		expect(navSection('/items/01ABC')).toBe('closet');
 		expect(navSection('/add')).toBe('add');
 		expect(navSection('/settings')).toBe('settings');
+		expect(navSection('/profile')).toBe('profile');
 		expect(navSection('/setup')).toBeNull();
 	});
 });

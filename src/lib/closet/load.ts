@@ -3,7 +3,13 @@
 
 import type { Services } from '../server/services';
 import type { Category, CategorySections, Item, TagCount } from '../shared/types';
-import { groupBySection, parseClosetState, type ClosetState, type SectionGroup } from './filters';
+import {
+	fitStatusFilter,
+	groupBySection,
+	parseClosetState,
+	type ClosetState,
+	type SectionGroup
+} from './filters';
 import { scanItems } from './scan';
 
 export const CLOSET_LIMIT = 500;
@@ -23,6 +29,11 @@ export interface ClosetData {
 	truncated: boolean;
 	/** Count of the archived items that match the other filters, shown or not. */
 	archivedCount: number;
+	/**
+	 * Count of the outgrown items that the default view hides and that match the other filters.
+	 * 0 when they show, or when a fit status filter is set.
+	 */
+	outgrownCount: number;
 }
 
 export async function loadCloset(services: Services, url: URL): Promise<ClosetData> {
@@ -37,8 +48,10 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		tag: state.tag ?? undefined,
 		status: state.status ?? undefined,
 		...state.style,
+		fitStatus: fitStatusFilter(state),
 		includeArchived: state.archived
 	};
+	const hidesOutgrown = state.fitStatus.length === 0 && !state.outgrown;
 	// Ask for one item more than the limit, to know when the list is cut.
 	const found = state.noPhoto
 		? scanItems(services.items, filters, (item) => item.primaryPhotoId === null, CLOSET_LIMIT + 1)
@@ -60,12 +73,22 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		{ ...filters, includeArchived: true },
 		(item) => isArchived(item) && (!state.noPhoto || item.primaryPhotoId === null)
 	);
-	const [categories, tags, colors, all, archivedItems] = await Promise.all([
+	const outgrown = hidesOutgrown
+		? state.noPhoto
+			? scanItems(
+					services.items,
+					{ ...filters, fitStatus: 'outgrown' },
+					(item) => item.primaryPhotoId === null
+				).then((list) => list.length)
+			: services.items.count({ ...filters, fitStatus: 'outgrown' })
+		: Promise.resolve(0);
+	const [categories, tags, colors, all, archivedItems, outgrownCount] = await Promise.all([
 		services.items.listSections(),
 		services.items.listTags(),
 		services.items.listColors(),
 		found,
-		archived
+		archived,
+		outgrown
 	]);
 	const items = all.slice(0, CLOSET_LIMIT);
 	const sections = categories.find((c) => c.category === state.category)?.sections ?? [];
@@ -80,6 +103,7 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		items,
 		groups: groupBySection(items, order),
 		truncated: all.length > CLOSET_LIMIT,
-		archivedCount: archivedItems.length
+		archivedCount: archivedItems.length,
+		outgrownCount
 	};
 }

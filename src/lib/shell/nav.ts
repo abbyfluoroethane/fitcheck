@@ -34,6 +34,7 @@ export function backCrumb(crumbs: readonly Crumb[]): (Crumb & { href: string }) 
 export const HOME_PATH = '/';
 export const ADD_PATH = '/add';
 export const SETTINGS_PATH = '/settings';
+export const PROFILE_PATH = '/profile';
 
 /** The address of the item screen. */
 export const itemUrl = (id: string) => `/items/${id}`;
@@ -81,13 +82,14 @@ export const totalCount = (categories: readonly CategorySections[]) =>
 	categories.reduce((sum, { count }) => sum + count, 0);
 
 /** The sidebar entry that the address belongs to. */
-export type NavSection = 'overview' | 'closet' | 'add' | 'settings' | null;
+export type NavSection = 'overview' | 'closet' | 'add' | 'profile' | 'settings' | null;
 
 /** Finds the sidebar entry of an address. An item belongs to Closet. */
 export function navSection(pathname: string): NavSection {
 	if (pathname === HOME_PATH) return 'overview';
 	if (pathname === '/closet' || pathname.startsWith('/items/')) return 'closet';
 	if (pathname === ADD_PATH) return 'add';
+	if (pathname === PROFILE_PATH) return 'profile';
 	if (pathname === SETTINGS_PATH) return 'settings';
 	return null;
 }

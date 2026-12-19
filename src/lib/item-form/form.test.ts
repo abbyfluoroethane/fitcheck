@@ -126,6 +126,11 @@ describe('style fields', () => {
 		});
 	});
 
+	it('posts a fit status, and clears the one set by hand with an empty value', () => {
+		expect(itemUpdateFromForm(form({ fitStatus: 'snug' }))).toEqual({ fitStatus: 'snug' });
+		expect(itemUpdateFromForm(form({ fitStatus: '' }))).toEqual({ fitStatus: null });
+	});
+
 	it('does not touch a style field that the form does not post', () => {
 		expect(itemUpdateFromForm(form({ category: 'tops', fit: 'fitted' }))).toEqual({
 			category: 'tops',

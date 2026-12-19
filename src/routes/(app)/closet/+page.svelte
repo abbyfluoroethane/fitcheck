@@ -34,7 +34,7 @@
 	let { data }: PageProps = $props();
 
 	const view = $derived(closetView(data.state));
-	const empty = $derived(closetEmpty(data.state, data.items.length));
+	const empty = $derived(closetEmpty(data.state, data.items.length, data.outgrownCount));
 
 	const categories = $derived(
 		groupByCategory(data.groups).map((category) => ({
@@ -63,6 +63,25 @@
 <Page>
 	<PageHeader title={data.title} {description}>
 		{#snippet actions()}
+			{#if data.state.outgrown && data.state.fitStatus.length === 0}
+				<Button
+					variant="ghost"
+					class="-mx-2 h-11 px-2 text-sm text-muted-foreground md:h-8"
+					href={closetUrl({ ...data.state, outgrown: false })}
+					data-sveltekit-reset={false}
+				>
+					Hide outgrown
+				</Button>
+			{:else if data.outgrownCount > 0}
+				<Button
+					variant="ghost"
+					class="-mx-2 h-11 px-2 text-sm text-muted-foreground md:h-8"
+					href={closetUrl({ ...data.state, outgrown: true })}
+					data-sveltekit-reset={false}
+				>
+					Show outgrown ({data.outgrownCount})
+				</Button>
+			{/if}
 			{#if data.state.archived}
 				<Button
 					variant="ghost"

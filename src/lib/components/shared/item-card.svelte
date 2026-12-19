@@ -4,8 +4,9 @@
 	// The whole card is a link to the item screen. With `variants`, the card stands for a whole
 	// variant group: the dots show every color, the line every size, and a corner badge counts the
 	// variants. Badges on the photo show only what needs a look: rarely worn, donate, archived,
-	// and a quantity other than 1, like "6 pairs".
+	// outgrown (too small or too big), and a quantity other than 1, like "6 pairs".
 	import { ATTENTION_STATUSES } from '../../shared/status';
+	import { FIT_STATUS_LABELS, OUTGROWN } from '../../shared/fit-status';
 	import { styleSummary } from '../../shared/styles';
 	import type { Item } from '../../shared/types';
 	import { quantityText } from '../../shared/units';
@@ -39,6 +40,12 @@
 		grouped || item.quantity === 1 ? null : quantityText(item.quantity, item.unit)
 	);
 	const detail = $derived(showSection ? item.section : styleSummary(item));
+	/** Too small or too big. A group shows it only when every variant is outgrown. */
+	const outgrown = $derived(
+		variants.every((variant) => variant.fitStatus && OUTGROWN.includes(variant.fitStatus))
+			? item.fitStatus
+			: null
+	);
 	const statusShown = $derived(
 		showStatus === 'always' ||
 			(showStatus === 'attention' && ATTENTION_STATUSES.includes(item.status))
@@ -67,12 +74,13 @@
 				{grouped ? `${variants.length} variants` : quantity}
 			</Badge>
 		{/if}
-		{#if archived || statusShown}
+		{#if archived || statusShown || outgrown}
 			<div class="absolute top-1.5 left-1.5 flex flex-col items-start gap-1">
 				{#if archived}
 					<Badge variant="secondary">Archived</Badge>
 				{:else}
-					<StatusBadge status={item.status} onPhoto />
+					{#if statusShown}<StatusBadge status={item.status} onPhoto />{/if}
+					{#if outgrown}<Badge variant="secondary">{FIT_STATUS_LABELS[outgrown]}</Badge>{/if}
 				{/if}
 			</div>
 		{/if}

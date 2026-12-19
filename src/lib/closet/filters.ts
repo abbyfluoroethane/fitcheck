@@ -1,9 +1,17 @@
 // The closet state lives in the URL:
 // /closet?category=&section=&color=&sizeSystem=&size=&tag=&status=&photo=none&q=&archived=1
 // Each style filter is one parameter per value, with the field name: cut=straight&cut=wide_leg.
+// The fit status filter is the same: fitStatus=snug&fitStatus=fits. With no fit status filter
+// the closet hides the outgrown items (too small, too big). outgrown=1 shows them.
 // These plain functions map the URL to a state and back. Client and server.
 
 import { colorLabel } from '../shared/colors';
+import {
+	FIT_STATUS_LABELS,
+	FIT_STATUSES,
+	findFitStatus,
+	type FitStatus
+} from '../shared/fit-status';
 import {
 	SIZE_SYSTEM_LABELS,
 	formatSize,
@@ -46,6 +54,13 @@ export interface ClosetState {
 	 * styleFilterFields, each with at least one key, in list order.
 	 */
 	style: StyleFilter;
+	/** Fit status filter: the values to match (any of them), in list order. Empty: no filter. */
+	fitStatus: FitStatus[];
+	/**
+	 * True shows the outgrown items too. With no fit status filter, the closet hides them by
+	 * default. The URL has outgrown=1.
+	 */
+	outgrown: boolean;
 	/** True shows only items with no photo. The URL has photo=none. */
 	noPhoto: boolean;
 	/** Search text. Matches the fields that ItemService.search matches. */
@@ -128,10 +143,27 @@ export function parseClosetState(params: URLSearchParams): ClosetState {
 		tag: text(params, 'tag', 40)?.toLowerCase() ?? null,
 		status: STATUSES.find((name) => name === status) ?? null,
 		style: scopeStyle(style, knownCategory, section),
+		fitStatus: readFitStatus(params.getAll('fitStatus').flatMap((value) => value.split(','))),
+		outgrown: params.get('outgrown') === '1',
 		noPhoto: params.get('photo') === 'none',
 		q: text(params, 'q', 200),
 		archived: params.get('archived') === '1'
 	};
+}
+
+/** The known fit status values of a list, once each, in list order. */
+function readFitStatus(values: readonly string[]): FitStatus[] {
+	const found = new Set(values.map(findFitStatus));
+	return FIT_STATUSES.filter((value) => found.has(value));
+}
+
+/**
+ * The fit status filter for the item service. The picked values when there are some. Else, unless
+ * the outgrown items show, everything but outgrown: wearable and unknown.
+ */
+export function fitStatusFilter(state: ClosetState): string[] | undefined {
+	if (state.fitStatus.length > 0) return state.fitStatus;
+	return state.outgrown ? undefined : ['wearable', 'unknown'];
 }
 
 /** Makes the closet URL of a state. It leaves out each default value. */
@@ -146,6 +178,8 @@ export function closetUrl(state: Partial<ClosetState> = {}): string {
 	if (state.status) params.set('status', state.status);
 	const style = scopeStyle(state.style, state.category ?? null, state.section ?? null);
 	for (const field of LIST_FIELDS) for (const key of style[field] ?? []) params.append(field, key);
+	for (const value of readFitStatus(state.fitStatus ?? [])) params.append('fitStatus', value);
+	if (state.outgrown) params.set('outgrown', '1');
 	if (state.noPhoto) params.set('photo', 'none');
 	if (state.q) params.set('q', state.q);
 	if (state.archived) params.set('archived', '1');
@@ -167,6 +201,8 @@ export function clearFilters(state: ClosetState): ClosetState {
 		tag: null,
 		status: null,
 		style: {},
+		fitStatus: [],
+		outgrown: false,
 		noPhoto: false,
 		q: null,
 		archived: false
@@ -182,7 +218,17 @@ export function activeFilterCount(state: ClosetState): number {
 export const hasFilters = (state: ClosetState) => state.q !== null || activeFilterCount(state) > 0;
 
 export interface ActiveFilter {
-	key: 'section' | 'color' | 'size' | ListField | 'tag' | 'status' | 'noPhoto' | 'archived';
+	key:
+		| 'section'
+		| 'color'
+		| 'size'
+		| ListField
+		| 'fitStatus'
+		| 'outgrown'
+		| 'tag'
+		| 'status'
+		| 'noPhoto'
+		| 'archived';
 	label: string;
 	/** The state with this one filter removed. */
 	without: ClosetState;
@@ -216,6 +262,12 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 			without: withStyle(state, field, [])
 		});
 	}
+	if (state.fitStatus.length > 0)
+		out.push({
+			key: 'fitStatus',
+			label: `Fit now: ${state.fitStatus.map((value) => FIT_STATUS_LABELS[value]).join(', ')}`,
+			without: { ...state, fitStatus: [] }
+		});
 	if (state.tag)
 		out.push({ key: 'tag', label: `Tag: ${state.tag}`, without: { ...state, tag: null } });
 	if (state.status)
@@ -226,6 +278,8 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 		});
 	if (state.noPhoto)
 		out.push({ key: 'noPhoto', label: 'No photo', without: { ...state, noPhoto: false } });
+	if (state.outgrown && state.fitStatus.length === 0)
+		out.push({ key: 'outgrown', label: 'Show outgrown', without: { ...state, outgrown: false } });
 	if (state.archived)
 		out.push({ key: 'archived', label: 'Show archived', without: { ...state, archived: false } });
 	return out;
@@ -247,8 +301,13 @@ export function itemAndStyleCount(items: number, cards: number): string {
 	return `${itemCount(items)} · ${cards} ${cards === 1 ? 'style' : 'styles'}`;
 }
 
-/** The filters that the closet keeps behind "More filters": style, tag and no photo. */
-export const MORE_FILTER_KEYS: readonly ActiveFilter['key'][] = [...LIST_FIELDS, 'tag', 'noPhoto'];
+/** The filters that the closet keeps behind "More filters": fit now, style, tag and no photo. */
+export const MORE_FILTER_KEYS: readonly ActiveFilter['key'][] = [
+	'fitStatus',
+	...LIST_FIELDS,
+	'tag',
+	'noPhoto'
+];
 
 /** The count of the filters behind "More filters" that are set. */
 export const moreFilterCount = (state: ClosetState) =>
@@ -326,8 +385,12 @@ export function closetView(state: ClosetState): ClosetView {
 /** Why the closet shows no items. Null when it shows items. */
 export type ClosetEmpty = 'catalog' | 'category' | 'no-match';
 
-export function closetEmpty(state: ClosetState, shown: number): ClosetEmpty | null {
+/**
+ * `hidden` is the count of the outgrown items that the default view hides. When only they are
+ * left, the empty state is a no match, not an empty closet.
+ */
+export function closetEmpty(state: ClosetState, shown: number, hidden = 0): ClosetEmpty | null {
 	if (shown > 0) return null;
-	if (hasFilters(state)) return 'no-match';
+	if (hasFilters(state) || hidden > 0) return 'no-match';
 	return state.category ? 'category' : 'catalog';
 }
