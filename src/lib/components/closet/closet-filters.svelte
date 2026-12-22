@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The filter controls of the closet. On a wide screen (`row`) the main filters sit in one row:
-	// location, section, color, size and status, then "More filters" with the wear, the sizing,
-	// the style filters, the tag and "No photo", then "Clear all". The location filter shows only
+	// location, section, color, size and status, then "More filters" with the sizing, the style
+	// filters, the tag, "Only dirty items" and "No photo", then "Clear all". The location filter shows only
 	// when the user has more than one location. In the drawer on a phone (`stack`) they stack, each with a
 	// label, and the status is a segmented row. A control that is set stands out; one that is not
 	// stays quiet.
@@ -35,7 +35,6 @@
 	import FitStatusFilter from './fit-status-filter.svelte';
 	import LocationFilter from './location-filter.svelte';
 	import StyleFilter from './style-filter.svelte';
-	import WearFilter from './wear-filter.svelte';
 
 	let {
 		closet,
@@ -106,6 +105,7 @@
 	const setStatus = (value: string | null) =>
 		showCloset({ ...closet, status: STATUSES.find((s) => s === value) ?? null });
 	const setNoPhoto = (checked: boolean) => showCloset({ ...closet, noPhoto: checked });
+	const setDirty = (checked: boolean) => showCloset({ ...closet, dirty: checked });
 
 	const moreCount = $derived(moreFilterCount(closet));
 
@@ -280,13 +280,8 @@
 	{/if}
 {/snippet}
 
-<!-- Wear, sizing, the style filters, the tag and "No photo": in the drawer, and in "More filters". -->
+<!-- Sizing, the style filters, the tag, "Dirty" and "No photo": in the drawer, and in "More filters". -->
 {#snippet moreFields()}
-	<Field.Field>
-		<Field.Label id={id('wear')}>Wear</Field.Label>
-		<WearFilter {closet} id={id('wear')} />
-	</Field.Field>
-
 	<Field.Field>
 		<Field.Label id={id('fit-status')}>Sizing</Field.Label>
 		<FitStatusFilter {closet} id={id('fit-status')} />
@@ -321,6 +316,11 @@
 				</NativeSelectOption>
 			{/each}
 		</NativeSelect>
+	</Field.Field>
+
+	<Field.Field orientation="horizontal" class={stack ? 'min-h-11' : ''}>
+		<Switch id={id('dirty')} checked={closet.dirty} onCheckedChange={setDirty} />
+		<Field.Label for={id('dirty')} class="font-normal">Only dirty items</Field.Label>
 	</Field.Field>
 
 	<Field.Field orientation="horizontal" class={stack ? 'min-h-11' : ''}>

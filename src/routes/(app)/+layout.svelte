@@ -2,7 +2,7 @@
 	// The app shell around every screen of a signed-in owner.
 	import { page } from '$app/state';
 	import { AppShell } from '#lib/components/shell/index.ts';
-	import { locationNav, type Crumb } from '#lib/shell/nav.ts';
+	import type { Crumb } from '#lib/shell/nav.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -19,9 +19,8 @@
 </script>
 
 <AppShell
-	categories={data.nav.categories}
-	locations={locationNav(data.locations)}
-	currentLocationId={data.currentLocationId}
+	closets={data.nav.closets}
+	dirty={data.nav.dirty}
 	user={data.user}
 	{crumbs}
 	sidebarOpen={data.sidebarOpen}

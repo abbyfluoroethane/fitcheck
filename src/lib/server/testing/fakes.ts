@@ -554,11 +554,14 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 		},
 		markClean(locationId) {
 			return Promise.resolve().then(() => {
-				if (!locations.has(locationId)) throw new NotFoundError('location', locationId);
+				if (locationId !== undefined && !locations.has(locationId)) {
+					throw new NotFoundError('location', locationId);
+				}
 				let changed = 0;
 				const time = now();
 				for (const stored of live()) {
-					if (stored.locationId !== locationId || stored.wear !== 'dirty') continue;
+					if (stored.wear !== 'dirty') continue;
+					if (locationId !== undefined && stored.locationId !== locationId) continue;
 					stored.wear = 'clean';
 					stored.updatedAt = time;
 					changed += 1;

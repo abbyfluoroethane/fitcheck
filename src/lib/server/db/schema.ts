@@ -134,9 +134,9 @@ export const item = sqliteTable(
 		 * always sets it.
 		 */
 		locationId: text('location_id').references(() => location.id),
-		/** clean, worn or dirty (src/lib/shared/wear.ts). Per variant. */
+		/** clean or dirty (src/lib/shared/wear.ts). Per variant. */
 		wear: text('wear', { enum: WEAR_STATES }).notNull().default('clean'),
-		/** Date as YYYY-MM-DD: the day it was last marked worn or dirty. Null: never. */
+		/** Date as YYYY-MM-DD: the day it was last marked dirty. Null: never. */
 		lastWornAt: text('last_worn_at'),
 		notes: text('notes').notNull().default(''),
 		acquiredOn: text('acquired_on'),
@@ -155,7 +155,7 @@ export const item = sqliteTable(
 			sql`${table.category} in ('tops', 'bottoms', 'dresses_skirts', 'outerwear', 'shoes', 'underwear', 'sleep_lounge', 'accessories')`
 		),
 		check('item_status_check', sql`${table.status} in ('love', 'ok', 'rarely', 'donate')`),
-		check('item_wear_check', sql`${table.wear} in ('clean', 'worn', 'dirty')`)
+		check('item_wear_check', sql`${table.wear} in ('clean', 'dirty')`)
 	]
 );
 

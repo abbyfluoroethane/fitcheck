@@ -6,6 +6,7 @@ import {
 	activeFilterCount,
 	activeFilters,
 	clearFilters,
+	closetCrumbs,
 	closetEmpty,
 	closetTitle,
 	closetUrl,
@@ -19,6 +20,7 @@ import {
 	moreFilterCount,
 	parseClosetState,
 	styleFilterFields,
+	titleLocation,
 	withStyle
 } from './filters';
 import { CLOSET_LIMIT, loadCloset } from './load';
@@ -92,7 +94,7 @@ describe('parseClosetState', () => {
 			fitStatus: [],
 			outgrown: false,
 			location: [],
-			wear: [],
+			dirty: false,
 			noPhoto: false,
 			q: null,
 			archived: false
@@ -102,7 +104,7 @@ describe('parseClosetState', () => {
 	it('reads every parameter', () => {
 		expect(
 			parse(
-				'category=shoes&section=Boots&color=black&sizeSystem=womens_shoe&size=13.5&tag=Warm&status=love&fitStatus=too_big&fitStatus=Snug,banana&outgrown=1&location=loc1&location=loc2&wear=dirty&wear=worn&photo=none&q=suede&archived=1'
+				'category=shoes&section=Boots&color=black&sizeSystem=womens_shoe&size=13.5&tag=Warm&status=love&fitStatus=too_big&fitStatus=Snug,banana&outgrown=1&location=loc1&location=loc2&wear=dirty&photo=none&q=suede&archived=1'
 			)
 		).toEqual({
 			category: 'shoes',
@@ -116,7 +118,7 @@ describe('parseClosetState', () => {
 			fitStatus: ['snug', 'too_big'],
 			outgrown: true,
 			location: ['loc1', 'loc2'],
-			wear: ['worn', 'dirty'],
+			dirty: true,
 			noPhoto: true,
 			q: 'suede',
 			archived: true
@@ -140,7 +142,7 @@ describe('parseClosetState', () => {
 			fitStatus: [],
 			outgrown: false,
 			location: [],
-			wear: [],
+			dirty: false,
 			noPhoto: false,
 			q: null,
 			archived: false
@@ -518,23 +520,41 @@ describe('loadCloset', () => {
 	});
 });
 
-describe('location and wear filters', () => {
-	it('reads one parameter per value and drops unknown wear values', () => {
+describe('location and dirty filters', () => {
+	it('reads one location parameter per value', () => {
 		expect(parse('location=a&location=%20b%20&location=a&location=')).toMatchObject({
 			location: ['a', 'b']
 		});
-		expect(parse('wear=dirty&wear=Clean&wear=muddy&wear=worn,dirty')).toMatchObject({
-			wear: ['clean', 'worn', 'dirty']
-		});
-		expect(parse('wear=muddy')).toMatchObject({ wear: [] });
 	});
 
-	it('writes one parameter per value and round trips', () => {
-		const state = parse('category=tops&location=loc2&location=loc1&wear=worn&wear=dirty');
+	it('reads wear=dirty as the dirty filter', () => {
+		expect(parse('wear=dirty')).toMatchObject({ dirty: true });
+		expect(parse('wear=Dirty')).toMatchObject({ dirty: true });
+		expect(parse('')).toMatchObject({ dirty: false });
+	});
+
+	it('does not fail on an old wear address', () => {
+		// "worn" is dirty now.
+		expect(parse('wear=worn')).toMatchObject({ dirty: true });
+		expect(parse('wear=worn&wear=dirty')).toMatchObject({ dirty: true });
+		expect(parse('wear=worn,dirty')).toMatchObject({ dirty: true });
+		// Clean alone has no filter any more, so every item shows.
+		expect(parse('wear=clean')).toMatchObject({ dirty: false });
+		// Clean with dirty, or with worn, was every state: no filter.
+		expect(parse('wear=clean&wear=dirty')).toMatchObject({ dirty: false });
+		expect(parse('wear=clean&wear=worn')).toMatchObject({ dirty: false });
+		expect(parse('wear=muddy')).toMatchObject({ dirty: false });
+		expect(closetUrl(parse('wear=clean&wear=muddy'))).toBe('/closet');
+		expect(closetUrl(parse('wear=worn'))).toBe('/closet?wear=dirty');
+	});
+
+	it('writes one parameter per location, wear=dirty, and round trips', () => {
+		const state = parse('category=tops&location=loc2&location=loc1&wear=dirty');
 		const url = closetUrl(state);
-		expect(url).toBe('/closet?category=tops&location=loc2&location=loc1&wear=worn&wear=dirty');
+		expect(url).toBe('/closet?category=tops&location=loc2&location=loc1&wear=dirty');
 		expect(parseClosetState(new URL(url, 'http://x').searchParams)).toEqual(state);
 		expect(closetUrl({ location: ['loc1'] })).toBe('/closet?location=loc1');
+		expect(closetUrl({ dirty: true })).toBe('/closet?wear=dirty');
 	});
 
 	it('shows badges with the location names, and clears both', () => {
@@ -544,11 +564,12 @@ describe('location and wear filters', () => {
 			{ id: 'b', name: 'Storage bin' }
 		];
 		const filters = activeFilters(state, locations);
-		expect(filters.map((f) => f.label)).toEqual(['Location: Dresser, Storage bin', 'Wear: Dirty']);
+		expect(filters.map((f) => f.label)).toEqual(['Location: Dresser, Storage bin', 'Dirty']);
+		expect(filters[1].without.dirty).toBe(false);
 		expect(filters[0].without.location).toEqual([]);
 		expect(activeFilters(parse('location=x'))[0].label).toBe('Location: Unknown');
 		expect(moreFilterCount(state)).toBe(1);
-		expect(clearFilters(state)).toMatchObject({ location: [], wear: [] });
+		expect(clearFilters(state)).toMatchObject({ location: [], dirty: false });
 	});
 
 	it('passes the filters to the service and drops an unknown location', async () => {
@@ -570,37 +591,73 @@ describe('location and wear filters', () => {
 			locationId: bin.id,
 			wear: 'worn'
 		});
+		const clean = await services.items.create({
+			category: 'tops',
+			section: 'T-shirts',
+			name: 'Clean tee',
+			locationId: bin.id
+		});
 		const names = async (query: string) =>
 			(await loadCloset(services, closetAt(query))).items.map((item) => item.name).sort();
 
-		expect(await names('')).toEqual(['Coat', 'Tee', 'Worn tee']);
+		expect(await names('')).toEqual(['Clean tee', 'Coat', 'Tee', 'Worn tee']);
 		expect(await names(`location=${closet.id}`)).toEqual([tee.name]);
-		expect(await names(`location=${bin.id}&wear=dirty`)).toEqual([coat.name]);
-		expect(await names(`location=${closet.id}&location=${bin.id}&wear=clean`)).toEqual(['Tee']);
+		// "worn" is another word for dirty, so the worn tee is dirty.
+		expect(await names(`location=${bin.id}&wear=dirty`)).toEqual([coat.name, 'Worn tee']);
+		expect(await names('wear=dirty')).toEqual([coat.name, 'Worn tee']);
+		// An old address with wear=clean or wear=worn still loads.
+		expect(await names(`location=${bin.id}&wear=clean`)).toEqual([
+			clean.name,
+			coat.name,
+			'Worn tee'
+		]);
+		expect(await names('wear=worn')).toEqual([coat.name, 'Worn tee']);
 
 		const unknown = await loadCloset(services, closetAt('location=nope'));
 		expect(unknown.state.location).toEqual([]);
-		expect(unknown.items).toHaveLength(3);
+		expect(unknown.items).toHaveLength(4);
 		expect(unknown.locations.map((entry) => entry.name)).toEqual(['Closet', 'Storage bin']);
 	});
+});
 
-	it('counts the dirty items only with one location filtered', async () => {
-		const services = createFakeServices();
-		const bin = await services.locations.create('Storage bin');
-		await services.items.create({
-			category: 'tops',
-			section: 'T-shirts',
-			name: 'Dirty tee',
-			locationId: bin.id,
-			wear: 'dirty'
-		});
-		await services.items.create({
-			category: 'tops',
-			section: 'T-shirts',
-			name: 'Dirty',
-			wear: 'dirty'
-		});
-		expect((await loadCloset(services, closetAt(`location=${bin.id}`))).dirtyCount).toBe(1);
-		expect((await loadCloset(services, closetAt(''))).dirtyCount).toBe(0);
+describe('the title of the closet of one location', () => {
+	const closet = { id: 'a', name: 'Closet' };
+	const cabin = { id: 'b', name: 'Cabin' };
+
+	it('is the name of the location when exactly one of many is filtered', () => {
+		expect(titleLocation(parse('location=b'), [closet, cabin])).toEqual(cabin);
+		expect(closetTitle(parse('location=b'), [closet, cabin])).toBe('Cabin');
+		expect(closetCrumbs(parse('location=b'), [closet, cabin])).toEqual([{ label: 'Cabin' }]);
+	});
+
+	it('keeps the category as the title, under the location', () => {
+		const state = parse('location=b&category=tops');
+		expect(closetTitle(state, [closet, cabin])).toBe('Tops');
+		expect(closetCrumbs(state, [closet, cabin])).toEqual([
+			{ label: 'Cabin', href: '/closet?location=b' },
+			{ label: 'Tops' }
+		]);
+	});
+
+	it('stays "Closet" with no location, with two, or with an unknown one', () => {
+		for (const query of ['', 'location=a&location=b', 'location=x']) {
+			expect(titleLocation(parse(query), [closet, cabin])).toBeNull();
+			expect(closetTitle(parse(query), [closet, cabin])).toBe('Closet');
+			expect(closetCrumbs(parse(query), [closet, cabin])).toEqual([{ label: 'Closet' }]);
+		}
+		expect(closetCrumbs(parse('category=tops'), [closet, cabin])).toEqual([
+			{ label: 'Closet', href: '/closet' },
+			{ label: 'Tops' }
+		]);
+	});
+
+	it('stays "Closet" for a user with one location, even when it is filtered', () => {
+		expect(closetTitle(parse('location=a'), [closet])).toBe('Closet');
+		expect(closetCrumbs(parse('location=a'), [closet])).toEqual([{ label: 'Closet' }]);
+		expect(closetTitle(parse('location=a&category=tops'), [closet])).toBe('Tops');
+		expect(closetCrumbs(parse('location=a&category=tops'), [closet])).toEqual([
+			{ label: 'Closet', href: '/closet' },
+			{ label: 'Tops' }
+		]);
 	});
 });

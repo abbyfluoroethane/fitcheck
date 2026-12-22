@@ -4,46 +4,47 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { ComponentProps } from 'svelte';
-	import { CLOSET_PATH, parseClosetState } from '../../closet/filters';
-	import { navSection, onlyLocation, type NavCategory, type NavLocation } from '../../shell/nav';
+	import { navState, openClosetId, type NavCloset } from '../../shell/nav';
 	import { Brand } from '../shared';
 	import * as Sidebar from '../ui/sidebar';
 	import { useSidebar } from '../ui/sidebar';
-	import LocationSwitcher from './location-switcher.svelte';
 	import ModeToggle from './mode-toggle.svelte';
-	import NavLocations from './nav-locations.svelte';
 	import NavMain from './nav-main.svelte';
 	import NavUser from './nav-user.svelte';
 
 	let {
-		categories,
-		locations = [],
-		currentLocationId = null,
+		closets,
+		dirty = 0,
 		user,
 		ref = $bindable(null),
 		collapsible = 'icon',
 		...restProps
 	}: ComponentProps<typeof Sidebar.Root> & {
-		categories: NavCategory[];
-		/** The live locations. The switcher and the Locations group show from two. */
-		locations?: NavLocation[];
-		currentLocationId?: string | null;
+		/** One closet per live location, in their order. */
+		closets: NavCloset[];
+		/** The count of dirty items, for the Laundry entry. */
+		dirty?: number;
 		user: { name: string; email: string | null } | null;
 	} = $props();
 
 	const sidebar = useSidebar();
-	const active = $derived(navSection(page.url.pathname));
-	const activeCategory = $derived(
-		page.url.pathname === CLOSET_PATH
-			? parseClosetState(new URLSearchParams(page.url.search)).category
-			: null
-	);
 
-	const onCloset = $derived(page.url.pathname === CLOSET_PATH);
-	const activeLocation = $derived(
-		onCloset ? onlyLocation(new URLSearchParams(page.url.search)) : null
-	);
-	const showLocations = $derived(locations.length > 1);
+	// The item screen gives its item. The closet of that item is the active one.
+	const itemLocationId = $derived.by(() => {
+		const item: unknown = page.data.item;
+		const id = item && typeof item === 'object' && 'locationId' in item ? item.locationId : null;
+		return typeof id === 'string' ? id : null;
+	});
+	const active = $derived(navState(closets, page.url, itemLocationId));
+
+	// One closet is open: the one that openClosetId names. A tap on a chevron changes it, until
+	// the address or the current location names another one. The state is here, not in NavMain,
+	// because the sheet of a phone makes NavMain again each time it opens.
+	const openByRule = $derived(openClosetId(closets, active));
+	let openId = $derived(openByRule);
+	const setOpen = (id: string | null) => {
+		openId = id;
+	};
 
 	// On a phone the sidebar is a sheet. Close it when a link opens a screen.
 	afterNavigate(() => sidebar.setOpenMobile(false));
@@ -65,15 +66,9 @@
 				</Sidebar.MenuButton>
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
-		{#if showLocations}
-			<LocationSwitcher {locations} currentId={currentLocationId} />
-		{/if}
 	</Sidebar.Header>
 	<Sidebar.Content>
-		<NavMain {categories} {active} {activeCategory} />
-		{#if showLocations}
-			<NavLocations {locations} activeId={activeLocation} />
-		{/if}
+		<NavMain {closets} {dirty} {active} {openId} onOpen={setOpen} />
 	</Sidebar.Content>
 	<Sidebar.Footer>
 		<ModeToggle />

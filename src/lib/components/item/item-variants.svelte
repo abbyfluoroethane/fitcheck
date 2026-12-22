@@ -54,11 +54,11 @@
 		locations: Location[];
 	} = $props();
 
-	/** The location and the wear state of a variant, like "Dresser · Dirty". Clean is not shown. */
+	/** The location of a variant, and "Dirty" when it is, like "Dresser · Dirty". */
 	const placeText = (variant: Item) =>
 		[
 			locations.length > 1 ? locationName(locations, variant.locationId) : null,
-			variant.wear !== 'clean' ? WEAR_LABELS[variant.wear] : null
+			variant.wear === 'dirty' ? WEAR_LABELS.dirty : null
 		]
 			.filter(Boolean)
 			.join(' · ');

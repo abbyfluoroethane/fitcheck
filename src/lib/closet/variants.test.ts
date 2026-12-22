@@ -82,22 +82,23 @@ describe('sizeLabels', () => {
 });
 
 describe('wearSummary and locationSummary', () => {
-	const v = (wear: 'clean' | 'worn' | 'dirty', locationId = 'a') => ({ wear, locationId });
+	const v = (wear: 'clean' | 'dirty', locationId = 'a') => ({ wear, locationId });
 
-	it('shows nothing for clean, and the state when every variant has it', () => {
+	it('shows nothing for clean, and "Dirty" when every variant is dirty', () => {
 		expect(wearSummary([v('clean')])).toBeNull();
+		expect(wearSummary([v('clean'), v('clean')])).toBeNull();
+		expect(wearSummary([v('dirty')])).toEqual({ wear: 'dirty', label: 'Dirty' });
 		expect(wearSummary([v('dirty'), v('dirty')])).toEqual({ wear: 'dirty', label: 'Dirty' });
-		expect(wearSummary([v('worn')])).toEqual({ wear: 'worn', label: 'Worn' });
 	});
 
-	it('counts the variants when only some have it, dirty first', () => {
-		expect(wearSummary([v('dirty'), v('worn'), v('clean')])).toEqual({
+	it('counts the dirty variants when only some are', () => {
+		expect(wearSummary([v('dirty'), v('clean'), v('clean')])).toEqual({
 			wear: 'dirty',
 			label: '1 dirty'
 		});
-		expect(wearSummary([v('worn'), v('worn'), v('clean')])).toEqual({
-			wear: 'worn',
-			label: '2 worn'
+		expect(wearSummary([v('dirty'), v('dirty'), v('clean')])).toEqual({
+			wear: 'dirty',
+			label: '2 dirty'
 		});
 	});
 

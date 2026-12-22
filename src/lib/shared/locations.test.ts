@@ -6,6 +6,13 @@ import {
 	locationNamesText,
 	nameTaken
 } from './locations';
+import {
+	bulkUpdateSchema,
+	itemCreateSchema,
+	itemFiltersSchema,
+	itemUpdateSchema,
+	variantCreateSchema
+} from './types';
 import { findWear, setsLastWorn, WEAR_LABELS, WEAR_STATES } from './wear';
 
 const list = [
@@ -47,10 +54,40 @@ describe('location names', () => {
 });
 
 describe('wear', () => {
-	it('has three states with labels, and only clean keeps the date', () => {
-		expect(WEAR_STATES.map((wear) => WEAR_LABELS[wear])).toEqual(['Clean', 'Worn', 'Dirty']);
-		expect(WEAR_STATES.filter(setsLastWorn)).toEqual(['worn', 'dirty']);
+	it('has two states with labels, and only dirty sets the date', () => {
+		expect(WEAR_STATES.map((wear) => WEAR_LABELS[wear])).toEqual(['Clean', 'Dirty']);
+		expect(WEAR_STATES.filter(setsLastWorn)).toEqual(['dirty']);
 		expect(findWear(' DIRTY ')).toBe('dirty');
+		expect(findWear('clean')).toBe('clean');
 		expect(findWear('muddy')).toBeUndefined();
+	});
+
+	it('takes "worn" as another word for dirty', () => {
+		expect(findWear('worn')).toBe('dirty');
+		expect(findWear(' Worn ')).toBe('dirty');
+	});
+});
+
+describe('wear in the schemas', () => {
+	const base = { category: 'tops', section: 'T-shirts', name: 'Tee' };
+
+	it('reads "worn" as dirty in every wear input', () => {
+		expect(itemCreateSchema.parse({ ...base, wear: 'worn' }).wear).toBe('dirty');
+		expect(itemUpdateSchema.parse({ wear: ' Worn ' }).wear).toBe('dirty');
+		expect(variantCreateSchema.parse({ wear: 'WORN' }).wear).toBe('dirty');
+		expect(bulkUpdateSchema.parse({ wear: 'worn' }).wear).toBe('dirty');
+		expect(itemFiltersSchema.parse({ wear: 'worn' }).wear).toEqual(['dirty']);
+		expect(itemFiltersSchema.parse({ wear: ['worn', 'dirty', 'clean'] }).wear).toEqual([
+			'dirty',
+			'clean'
+		]);
+	});
+
+	it('takes clean and dirty, ignoring case, and refuses other words', () => {
+		expect(itemCreateSchema.parse({ ...base, wear: 'Clean' }).wear).toBe('clean');
+		expect(itemUpdateSchema.parse({ wear: 'dirty' }).wear).toBe('dirty');
+		expect(itemCreateSchema.parse(base).wear).toBeUndefined();
+		expect(itemUpdateSchema.safeParse({ wear: 'muddy' }).success).toBe(false);
+		expect(itemFiltersSchema.safeParse({ wear: ['clean', 'muddy'] }).success).toBe(false);
 	});
 });

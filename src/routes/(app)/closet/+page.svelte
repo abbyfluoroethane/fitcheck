@@ -2,7 +2,7 @@
 	// The closet screen: search, filters and the grid of items. The URL holds the state.
 	// All categories: one grid per category, with links to its sections. One category: one grid
 	// per section. A section or a search: one grid. "Select" starts select mode: a tap on a card
-	// selects it, and the bar at the bottom moves the selected items or marks their wear.
+	// selects it, and the bar at the bottom moves the selected items or marks them dirty or clean.
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import ListChecksIcon from '@lucide/svelte/icons/list-checks';
 	import {
@@ -13,14 +13,13 @@
 		itemAndStyleCount
 	} from '#lib/closet/filters.ts';
 	import { CLOSET_LIMIT } from '#lib/closet/load.ts';
-	import { isSelected, keepShown, toggleCard } from '#lib/closet/select.ts';
+	import { SelectMode } from '#lib/closet/select-mode.svelte.ts';
 	import { collapseVariants, locationSummary, type VariantCard } from '#lib/closet/variants.ts';
 	import ActiveFilters from '#lib/components/closet/active-filters.svelte';
 	import ClosetEmpty from '#lib/components/closet/closet-empty.svelte';
 	import ClosetFilters from '#lib/components/closet/closet-filters.svelte';
 	import ClosetSearch from '#lib/components/closet/closet-search.svelte';
 	import FilterDrawer from '#lib/components/closet/filter-drawer.svelte';
-	import LaundryDone from '#lib/components/closet/laundry-done.svelte';
 	import SelectBar from '#lib/components/closet/select-bar.svelte';
 	import {
 		CategoryIcon,
@@ -66,35 +65,16 @@
 
 	/** The cards name their location when the closet shows more than one location. */
 	const showLocation = $derived(data.locations.length > 1 && data.state.location.length !== 1);
-	/** The one filtered location, for "Laundry done". */
-	const oneLocation = $derived(
-		data.state.location.length === 1
-			? data.locations.find((entry) => entry.id === data.state.location[0])
-			: undefined
-	);
 
 	// Select mode. The selection holds item ids. Only the ids that the closet shows count, so a
 	// filter change or a reload drops the rest.
-	let selecting = $state(false);
-	let selection = $state<Set<string>>(new Set());
-	const shownIds = $derived(data.items.map((item) => item.id));
-	const selectedIds = $derived([...keepShown(selection, shownIds)]);
-	const allSelected = $derived(isSelected(new Set(selectedIds), shownIds));
-
-	function startSelect() {
-		selection = new Set();
-		selecting = true;
-	}
-	function stopSelect() {
-		selecting = false;
-		selection = new Set();
-	}
+	const select = new SelectMode(() => data.items.map((item) => item.id));
 	const idsOf = (card: VariantCard) => card.variants.map((entry) => entry.id);
 </script>
 
 <svelte:window
 	onkeydown={(event: KeyboardEvent) => {
-		if (selecting && event.key === 'Escape') stopSelect();
+		if (select.active && event.key === 'Escape') select.stop();
 	}}
 />
 
@@ -104,9 +84,9 @@
 		variants={card.variants}
 		{showSection}
 		location={showLocation ? locationSummary(card.variants, data.locations) : null}
-		selectable={selecting}
-		selected={selecting && isSelected(selection, idsOf(card))}
-		onSelect={() => (selection = toggleCard(selection, idsOf(card)))}
+		selectable={select.active}
+		selected={select.has(idsOf(card))}
+		onSelect={() => select.toggle(idsOf(card))}
 	/>
 {/snippet}
 
@@ -114,16 +94,12 @@
 	<PageHeader title={data.title} {description}>
 		{#snippet actions()}
 			{#if !empty}
-				{#if selecting}
-					<Button
-						variant="outline"
-						class="h-11 text-sm md:h-8"
-						onclick={() => (selection = allSelected ? new Set() : new Set(shownIds))}
-					>
-						{allSelected ? 'Select none' : 'Select all'}
+				{#if select.active}
+					<Button variant="outline" class="h-11 text-sm md:h-8" onclick={() => select.toggleAll()}>
+						{select.all ? 'Select none' : 'Select all'}
 					</Button>
 				{:else}
-					<Button variant="outline" class="h-11 text-sm md:h-8" onclick={startSelect}>
+					<Button variant="outline" class="h-11 text-sm md:h-8" onclick={() => select.start()}>
 						<ListChecksIcon data-icon="inline-start" />
 						Select
 					</Button>
@@ -193,9 +169,6 @@
 				/>
 			</div>
 			<ActiveFilters closet={data.state} locations={data.locations} class="md:hidden" />
-			{#if oneLocation && data.dirtyCount > 0}
-				<LaundryDone location={oneLocation} dirty={data.dirtyCount} />
-			{/if}
 		</div>
 	{/if}
 
@@ -269,12 +242,12 @@
 		</div>
 	{/if}
 
-	{#if selecting}
+	{#if select.active}
 		<SelectBar
-			ids={selectedIds}
+			ids={select.ids}
 			locations={data.locations}
-			onDone={stopSelect}
-			onCancel={stopSelect}
+			onDone={() => select.stop()}
+			onCancel={() => select.stop()}
 		/>
 	{/if}
 </Page>

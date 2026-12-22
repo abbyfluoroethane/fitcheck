@@ -8,7 +8,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ItemCreate } from '../../shared/types';
 import { createFakeServices, TINY_JPEG, type FakeServices } from '../testing/fakes';
-import { handleMcpRequest } from './server';
+import { handleMcpRequest, SERVER_INSTRUCTIONS } from './server';
 
 let services: FakeServices;
 let client: Client;
@@ -889,31 +889,50 @@ describe('locations and wear', () => {
 		}
 	});
 
-	it('search_items leaves out dirty items and counts them, unless wear asks for them', async () => {
+	it('search_items shows dirty items too, with no note, and each variant says its wear', async () => {
 		const { home } = await twoPlaces();
 		await services.items.update(home.id, { wear: 'dirty' });
 		const result = await call('search_items');
-		expect(texts(result)[0]).toBe('Left out 1 dirty item. Pass wear: "dirty" to see them.');
-		expect(names(firstJson(result))).toEqual(['Cabin tee']);
+		expect(texts(result)).toHaveLength(1);
+		expect(texts(result).join('\n')).not.toMatch(/left out/i);
+		const body = firstJson(result);
+		expect(names(body).sort()).toEqual(['Cabin tee', 'Home tee']);
+		const wear = (body.groups as { name: string; variants: { wear: string }[] }[]).map((group) => [
+			group.name,
+			group.variants.map((variant) => variant.wear)
+		]);
+		expect(wear.sort()).toEqual([
+			['Cabin tee', ['clean']],
+			['Home tee', ['dirty']]
+		]);
+	});
+
+	it('search_items takes wear as a filter, and "worn" as dirty', async () => {
+		const { home } = await twoPlaces();
+		await services.items.update(home.id, { wear: 'dirty' });
 		const dirty = await call('search_items', { wear: 'dirty' });
 		expect(texts(dirty)).toHaveLength(1);
 		expect(names(firstJson(dirty))).toEqual(['Home tee']);
-		const all = firstJson(await call('search_items', { wear: ['clean', 'dirty'] }));
+		expect(names(firstJson(await call('search_items', { wear: 'worn' })))).toEqual(['Home tee']);
+		expect(names(firstJson(await call('search_items', { wear: 'clean' })))).toEqual(['Cabin tee']);
+		const all = firstJson(await call('search_items', { wear: ['clean', 'dirty', 'worn'] }));
 		expect(all.total_groups).toBe(2);
+		expect((await call('search_items', { wear: 'muddy' })).isError).toBe(true);
 	});
 
-	it('contact_sheet uses the same defaults, and names dirty cells when given ids', async () => {
+	it('contact_sheet shows dirty items too, and names the dirty cells', async () => {
 		const { cabin, home, away } = await twoPlaces();
 		await services.profile.update({ currentLocationId: cabin.id });
+		await services.items.update(away.id, { wear: 'dirty' });
 		const sheet = texts(await call('contact_sheet')).join('\n');
 		expect(sheet).toMatch(/^Showing items at Cabin, the current location/);
 		expect(sheet).toMatch(/1 items/);
-		await services.items.update(away.id, { wear: 'dirty' });
-		const none = texts(await call('contact_sheet'));
-		expect(none[0]).toMatch(/Left out 1 dirty item/);
-		expect(none[0]).toMatch(/No sheet was made/);
+		expect(sheet).toMatch(/Dirty: 1\./);
+		expect(sheet).not.toMatch(/left out/i);
 		const byIds = texts(await call('contact_sheet', { ids: [home.id, away.id] })).join('\n');
-		expect(byIds).toMatch(/Dirty, not ready to wear: 2\./);
+		expect(byIds).toMatch(/Dirty: 2\./);
+		const clean = texts(await call('contact_sheet', { wear: 'clean' }));
+		expect(clean[0]).toMatch(/No sheet was made/);
 	});
 
 	it('every item output has location, wear and last_worn_at', async () => {
@@ -933,7 +952,8 @@ describe('locations and wear', () => {
 				wear: 'worn'
 			})
 		);
-		expect(made).toMatchObject({ location: 'Cabin', wear: 'worn' });
+		// "worn" is another word for dirty.
+		expect(made).toMatchObject({ location: 'Cabin', wear: 'dirty' });
 		expect(made.last_worn_at).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 		const variant = firstJson(await call('add_variant', { base_id: made.id, color: 'white' }));
 		expect(variant).toMatchObject({ location: 'Cabin', wear: 'clean' });
@@ -970,6 +990,18 @@ describe('locations and wear', () => {
 		expect((await call('set_wear', { ids: [home.id], wear: 'muddy' })).isError).toBe(true);
 	});
 
+	it('set_wear takes "worn" as dirty, and clean keeps last_worn_at', async () => {
+		const { home } = await twoPlaces();
+		const worn = firstJson(await call('set_wear', { ids: [home.id], wear: 'worn' }));
+		expect(worn).toEqual({ updated: 1, wear: 'dirty' });
+		expect((await services.items.get(home.id))?.wear).toBe('dirty');
+		const clean = firstJson(await call('set_wear', { ids: [home.id], wear: 'clean' }));
+		expect(clean).toEqual({ updated: 1, wear: 'clean' });
+		const item = await services.items.get(home.id);
+		expect(item?.wear).toBe('clean');
+		expect(item?.lastWornAt).not.toBeNull();
+	});
+
 	it('list_locations, create_location and rename_location', async () => {
 		await twoPlaces();
 		const made = firstJson(await call('create_location', { name: 'Storage bin' }));
@@ -1004,9 +1036,15 @@ describe('locations and wear', () => {
 		expect(texts(bad)[0]).toMatch(/The locations are: Closet, Cabin/);
 	});
 
-	it('tells Claude that a dirty item is not ready to wear', async () => {
+	it('tells Claude to keep dirty items out of an outfit, and to mark what the user wore', async () => {
 		const { tools } = await client.listTools();
-		const search = tools.find((tool) => tool.name === 'search_items')?.description ?? '';
-		expect(search).toMatch(/dirty item is not ready to wear/i);
+		const describe = (name: string) => tools.find((tool) => tool.name === name)?.description ?? '';
+		expect(describe('search_items')).toMatch(/do not put a dirty item in an outfit unless/i);
+		expect(describe('search_items')).not.toMatch(/left out/i);
+		expect(describe('contact_sheet')).not.toMatch(/no dirty items/i);
+		expect(describe('set_wear')).toMatch(/dirty when the user says they wore/i);
+		expect(SERVER_INSTRUCTIONS).toMatch(/Every item says its wear/);
+		expect(SERVER_INSTRUCTIONS).toMatch(/set_wear with dirty/);
+		expect(SERVER_INSTRUCTIONS).not.toMatch(/worn or dirty|leaves out/);
 	});
 });

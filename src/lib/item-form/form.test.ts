@@ -76,9 +76,9 @@ describe('itemCreateFromForm', () => {
 	});
 
 	it('reads the location and the wear state, and leaves empty ones out', () => {
-		const input = itemCreateFromForm(form({ locationId: 'L1', wear: 'worn' }));
+		const input = itemCreateFromForm(form({ locationId: 'L1', wear: 'dirty' }));
 		expect(input.locationId).toBe('L1');
-		expect(input.wear).toBe('worn');
+		expect(input.wear).toBe('dirty');
 		const empty = itemCreateFromForm(form({ locationId: '', wear: '' }));
 		expect('locationId' in empty).toBe(false);
 		expect('wear' in empty).toBe(false);
