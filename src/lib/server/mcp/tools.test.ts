@@ -38,8 +38,11 @@ function images(result: CallToolResult) {
 	return result.content.filter((block) => block.type === 'image');
 }
 
+/** The first text block that is JSON. A search can begin with a line of notes. */
 function firstJson(result: CallToolResult): Record<string, unknown> {
-	return JSON.parse(texts(result)[0]) as Record<string, unknown>;
+	const raw = texts(result).find((value) => value.startsWith('{'));
+	if (raw === undefined) throw new Error(`no JSON in ${texts(result).join(' | ')}`);
+	return JSON.parse(raw) as Record<string, unknown>;
 }
 
 async function make(input: Partial<ItemCreate> & { name: string }, photo = false) {
@@ -105,6 +108,9 @@ describe('search_items', () => {
 							quantity: 1,
 							unit: 'each',
 							status: 'ok',
+							location: 'Closet',
+							wear: 'clean',
+							last_worn_at: null,
 							tags: ['basic'],
 							has_photo: true
 						}
@@ -733,7 +739,9 @@ describe('profile and fit status', () => {
 			length_unit: 'in',
 			measurements: [],
 			history: [],
-			current_sizes: {}
+			current_sizes: {},
+			current_location: null,
+			current_location_id: null
 		});
 	});
 
@@ -816,5 +824,189 @@ describe('profile and fit status', () => {
 			'too_big'
 		]);
 		expect(Object.keys(fit.filter_shortcuts)).toEqual(['wearable', 'outgrown', 'unknown']);
+	});
+});
+
+describe('locations and wear', () => {
+	/** Makes Closet (the default) and Cabin, and one item in each. */
+	async function twoPlaces() {
+		const closet = await services.locations.getDefault();
+		const cabin = await services.locations.create('Cabin');
+		const home = await make({ name: 'Home tee' });
+		const away = await make({ name: 'Cabin tee', locationId: cabin.id });
+		return { closet, cabin, home, away };
+	}
+
+	const names = (body: Record<string, unknown>) =>
+		(body.groups as { name: string }[]).map((group) => group.name);
+
+	it('search_items searches the current location and says so', async () => {
+		const { cabin } = await twoPlaces();
+		await services.profile.update({ currentLocationId: cabin.id });
+		const result = await call('search_items');
+		expect(texts(result)[0]).toBe(
+			'Showing items at Cabin, the current location. Pass location: "all" to search everywhere.'
+		);
+		expect(names(firstJson(result))).toEqual(['Cabin tee']);
+	});
+
+	it('search_items with location "all" searches everywhere, with no note', async () => {
+		const { cabin } = await twoPlaces();
+		await services.profile.update({ currentLocationId: cabin.id });
+		const result = await call('search_items', { location: 'all' });
+		expect(texts(result)).toHaveLength(1);
+		expect(names(firstJson(result)).sort()).toEqual(['Cabin tee', 'Home tee']);
+	});
+
+	it('search_items searches everywhere when no location is current', async () => {
+		await twoPlaces();
+		const result = await call('search_items');
+		expect(texts(result)).toHaveLength(1);
+		expect(firstJson(result).total_groups).toBe(2);
+	});
+
+	it('search_items takes a location by name, ignoring case, or a list', async () => {
+		await twoPlaces();
+		expect(names(firstJson(await call('search_items', { location: 'cABIN' })))).toEqual([
+			'Cabin tee'
+		]);
+		const both = firstJson(await call('search_items', { location: ['closet', 'Cabin'] }));
+		expect(both.total_groups).toBe(2);
+	});
+
+	it('gives an error that lists the names for an unknown location', async () => {
+		await twoPlaces();
+		for (const [tool, args] of [
+			['search_items', { location: 'Attic' }],
+			['create_item', { category: 'tops', section: 'T-shirts', name: 'Tee', location: 'Attic' }],
+			['move_items', { ids: ['x'], location: 'Attic' }]
+		] as const) {
+			const result = await call(tool, args);
+			expect(result.isError).toBe(true);
+			expect(texts(result)[0]).toBe(
+				'No location "Attic". The locations are: Closet, Cabin. Use create_location to make one.'
+			);
+		}
+	});
+
+	it('search_items leaves out dirty items and counts them, unless wear asks for them', async () => {
+		const { home } = await twoPlaces();
+		await services.items.update(home.id, { wear: 'dirty' });
+		const result = await call('search_items');
+		expect(texts(result)[0]).toBe('Left out 1 dirty item. Pass wear: "dirty" to see them.');
+		expect(names(firstJson(result))).toEqual(['Cabin tee']);
+		const dirty = await call('search_items', { wear: 'dirty' });
+		expect(texts(dirty)).toHaveLength(1);
+		expect(names(firstJson(dirty))).toEqual(['Home tee']);
+		const all = firstJson(await call('search_items', { wear: ['clean', 'dirty'] }));
+		expect(all.total_groups).toBe(2);
+	});
+
+	it('contact_sheet uses the same defaults, and names dirty cells when given ids', async () => {
+		const { cabin, home, away } = await twoPlaces();
+		await services.profile.update({ currentLocationId: cabin.id });
+		const sheet = texts(await call('contact_sheet')).join('\n');
+		expect(sheet).toMatch(/^Showing items at Cabin, the current location/);
+		expect(sheet).toMatch(/1 items/);
+		await services.items.update(away.id, { wear: 'dirty' });
+		const none = texts(await call('contact_sheet'));
+		expect(none[0]).toMatch(/Left out 1 dirty item/);
+		expect(none[0]).toMatch(/No sheet was made/);
+		const byIds = texts(await call('contact_sheet', { ids: [home.id, away.id] })).join('\n');
+		expect(byIds).toMatch(/Dirty, not ready to wear: 2\./);
+	});
+
+	it('every item output has location, wear and last_worn_at', async () => {
+		const { away } = await twoPlaces();
+		const body = firstJson(await call('get_item', { id: away.id }));
+		expect(body).toMatchObject({ location: 'Cabin', wear: 'clean', last_worn_at: null });
+	});
+
+	it('create_item, update_item and add_variant take location and wear', async () => {
+		await twoPlaces();
+		const made = firstJson(
+			await call('create_item', {
+				category: 'tops',
+				section: 'T-shirts',
+				name: 'Linen shirt',
+				location: 'cabin',
+				wear: 'worn'
+			})
+		);
+		expect(made).toMatchObject({ location: 'Cabin', wear: 'worn' });
+		expect(made.last_worn_at).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+		const variant = firstJson(await call('add_variant', { base_id: made.id, color: 'white' }));
+		expect(variant).toMatchObject({ location: 'Cabin', wear: 'clean' });
+		const moved = firstJson(
+			await call('update_item', { id: variant.id, location: 'Closet', wear: 'dirty' })
+		);
+		expect(moved).toMatchObject({ location: 'Closet', wear: 'dirty' });
+		const plain = firstJson(
+			await call('create_item', { category: 'tops', section: 'T-shirts', name: 'Plain' })
+		);
+		expect(plain).toMatchObject({ location: 'Closet', wear: 'clean' });
+	});
+
+	it('move_items moves many items, and nothing when one id is unknown', async () => {
+		const { cabin, home } = await twoPlaces();
+		const other = await make({ name: 'Other tee' });
+		const result = firstJson(
+			await call('move_items', { ids: [home.id, other.id], location: 'Cabin' })
+		);
+		expect(result).toEqual({ moved: 2, location: 'Cabin' });
+		expect((await services.items.get(other.id))?.locationId).toBe(cabin.id);
+		const bad = await call('move_items', { ids: [home.id, 'nope'], location: 'Closet' });
+		expect(bad.isError).toBe(true);
+		expect((await services.items.get(home.id))?.locationId).toBe(cabin.id);
+	});
+
+	it('set_wear marks many items and sets last_worn_at', async () => {
+		const { home, away } = await twoPlaces();
+		const result = firstJson(await call('set_wear', { ids: [home.id, away.id], wear: 'dirty' }));
+		expect(result).toEqual({ updated: 2, wear: 'dirty' });
+		const item = await services.items.get(home.id);
+		expect(item?.wear).toBe('dirty');
+		expect(item?.lastWornAt).not.toBeNull();
+		expect((await call('set_wear', { ids: [home.id], wear: 'muddy' })).isError).toBe(true);
+	});
+
+	it('list_locations, create_location and rename_location', async () => {
+		await twoPlaces();
+		const made = firstJson(await call('create_location', { name: 'Storage bin' }));
+		expect(made).toMatchObject({ name: 'Storage bin', default: false, current: false });
+		const taken = await call('create_location', { name: 'storage BIN' });
+		expect(taken.isError).toBe(true);
+		const renamed = firstJson(
+			await call('rename_location', { location: 'storage bin', name: 'Under-bed bin' })
+		);
+		expect(renamed).toMatchObject({ id: made.id, name: 'Under-bed bin' });
+		await call('update_profile', { current_location: 'cabin' });
+		const list = firstJson(await call('list_locations'));
+		expect(list.current_location).toBe('Cabin');
+		expect(list.locations).toEqual([
+			expect.objectContaining({ name: 'Closet', default: true, current: false, item_count: 1 }),
+			expect.objectContaining({ name: 'Cabin', default: false, current: true, item_count: 1 }),
+			expect.objectContaining({ name: 'Under-bed bin', item_count: 0 })
+		]);
+	});
+
+	it('get_profile and update_profile carry current_location, and null is everywhere', async () => {
+		const { cabin } = await twoPlaces();
+		const set = firstJson(await call('update_profile', { current_location: 'CABIN' }));
+		expect(set).toMatchObject({ current_location: 'Cabin', current_location_id: cabin.id });
+		expect(firstJson(await call('get_profile')).current_location).toBe('Cabin');
+		const byId = firstJson(await call('update_profile', { current_location: cabin.id }));
+		expect(byId.current_location).toBe('Cabin');
+		const cleared = firstJson(await call('update_profile', { current_location: null }));
+		expect(cleared.current_location).toBeNull();
+		const bad = await call('update_profile', { current_location: 'Moon' });
+		expect(bad.isError).toBe(true);
+		expect(texts(bad)[0]).toMatch(/The locations are: Closet, Cabin/);
+	});
+
+	it('tells Claude that a dirty item is not ready to wear', async () => {
+		const { tools } = await client.listTools();
+		const search = tools.find((tool) => tool.name === 'search_items')?.description ?? '';
+		expect(search).toMatch(/dirty item is not ready to wear/i);
 	});
 });
