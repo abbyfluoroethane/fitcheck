@@ -1,16 +1,24 @@
-// The import: turns parsed rows into items. It writes through ItemService.create only.
+// The import: turns parsed rows into items. It writes through ItemService.create only, and makes
+// the locations that the Location column names through LocationService.create.
 
 import { canonicalSection } from '../../shared/sections';
 import { parseLegacyStyle } from '../../shared/styles';
 import type { Category } from '../../shared/types';
 import { NotImplementedError, ValidationError } from '../errors';
+import { findLocation, type Location } from '../../shared/locations';
 import type { ItemService } from '../items';
+import type { LocationService } from '../locations';
 import type { ParsedRow, ParseWarning } from './parse';
 
 export interface ImportOptions {
 	category: Category;
 	/** When true, the import writes nothing. */
 	dryRun?: boolean;
+	/**
+	 * Finds the location of a row by name, ignoring case, and makes a location for a name that it
+	 * does not know. Without it, or for a row with no location, the item goes to the default.
+	 */
+	locations?: LocationService;
 }
 
 export type RowOutcome = 'created' | 'exists' | 'failed';
@@ -47,7 +55,7 @@ const key = (name: string) => name.trim().toLowerCase();
 export async function importRows(
 	items: ItemService,
 	rows: readonly ParsedRow[],
-	{ category, dryRun = false }: ImportOptions
+	{ category, dryRun = false, locations }: ImportOptions
 ): Promise<ImportSummary> {
 	const summary: ImportSummary = {
 		rowsRead: rows.length,
@@ -59,6 +67,18 @@ export async function importRows(
 	};
 	const known = new Map<string, Set<string>>();
 	let checkAvailable = true;
+	let knownLocations: Location[] | null = null;
+
+	/** The id of the location that a row names, made when it is new. Undefined: the default. */
+	async function locationOf(name: string | null): Promise<string | undefined> {
+		if (!name || !locations) return undefined;
+		knownLocations ??= await locations.list();
+		const found = findLocation(knownLocations, name);
+		if (found) return found.id;
+		const made = await locations.create(name);
+		knownLocations.push(made);
+		return made.id;
+	}
 
 	async function namesIn(section: string): Promise<Set<string>> {
 		const cached = known.get(section.toLowerCase());
@@ -95,7 +115,9 @@ export async function importRows(
 			try {
 				// The fit column is free text: take out the style fields that it names.
 				const style = parseLegacyStyle(category, section, row.fit);
+				const locationId = await locationOf(row.location);
 				await items.create({
+					locationId,
 					category,
 					section,
 					name: row.name,

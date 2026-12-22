@@ -17,6 +17,7 @@ import { SIZE_SYSTEMS, SIZE_WIDTHS } from '../../shared/sizes';
 import { UNITS } from '../../shared/units';
 import { FIT_SOURCES, FIT_STATUSES } from '../../shared/fit-status';
 import { LENGTH_UNITS, MEASUREMENTS } from '../../shared/profile';
+import { WEAR_STATES } from '../../shared/wear';
 
 /**
  * One row per person who signed in. The id is the Pocket ID user id (`sub`), "dev" with
@@ -31,6 +32,38 @@ export const user = sqliteTable('user', {
 });
 
 export type UserRow = typeof user.$inferSelect;
+
+/**
+ * A place where clothes are: a closet, a dresser, a storage bin, another home. Each user has
+ * their own list. Only locations.ts writes this table. See src/lib/shared/locations.ts.
+ */
+export const location = sqliteTable(
+	'location',
+	{
+		/** ULID. */
+		id: text('id').primaryKey(),
+		/** The user (user.id). Not a foreign key, the same as item.owner_id. */
+		ownerId: text('owner_id').notNull(),
+		/** Unique per owner among the locations that are not archived, ignoring case. */
+		name: text('name').notNull(),
+		/** Display order. The user can change it. */
+		sortOrder: integer('sort_order').notNull().default(0),
+		/** True on exactly one location per owner: new items go there. */
+		isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+		createdAt: text('created_at').notNull(),
+		/** Null, or when it was archived. An archived location is empty. It is never deleted. */
+		archivedAt: text('archived_at')
+	},
+	(table) => [
+		index('location_owner_idx').on(table.ownerId),
+		// At most one default per owner. The location service keeps it at exactly one.
+		uniqueIndex('location_one_default_idx')
+			.on(table.ownerId)
+			.where(sql`${table.isDefault} = 1`)
+	]
+);
+
+export type LocationRow = typeof location.$inferSelect;
 
 export const item = sqliteTable(
 	'item',
@@ -95,6 +128,16 @@ export const item = sqliteTable(
 		/** A key of UNITS (src/lib/shared/units.ts). */
 		unit: text('unit', { enum: UNITS }).notNull().default('each'),
 		status: text('status', { enum: STATUSES }).notNull().default('ok'),
+		/**
+		 * Where the variant is (location.id). Per variant. Null only before the one-time backfill
+		 * (backfillLocations in db/index.ts) and on items with no owner yet. The item service
+		 * always sets it.
+		 */
+		locationId: text('location_id').references(() => location.id),
+		/** clean, worn or dirty (src/lib/shared/wear.ts). Per variant. */
+		wear: text('wear', { enum: WEAR_STATES }).notNull().default('clean'),
+		/** Date as YYYY-MM-DD: the day it was last marked worn or dirty. Null: never. */
+		lastWornAt: text('last_worn_at'),
 		notes: text('notes').notNull().default(''),
 		acquiredOn: text('acquired_on'),
 		archivedAt: text('archived_at'),
@@ -106,11 +149,13 @@ export const item = sqliteTable(
 		index('item_status_idx').on(table.status),
 		index('item_group_idx').on(table.groupId),
 		index('item_owner_fit_status_idx').on(table.ownerId, table.fitStatus),
+		index('item_owner_location_idx').on(table.ownerId, table.locationId),
 		check(
 			'item_category_check',
 			sql`${table.category} in ('tops', 'bottoms', 'dresses_skirts', 'outerwear', 'shoes', 'underwear', 'sleep_lounge', 'accessories')`
 		),
-		check('item_status_check', sql`${table.status} in ('love', 'ok', 'rarely', 'donate')`)
+		check('item_status_check', sql`${table.status} in ('love', 'ok', 'rarely', 'donate')`),
+		check('item_wear_check', sql`${table.wear} in ('clean', 'worn', 'dirty')`)
 	]
 );
 
@@ -230,6 +275,8 @@ export const profile = sqliteTable('profile', {
 	ownerId: text('owner_id').primaryKey(),
 	/** The unit to show lengths in. Lengths are stored in cm. */
 	lengthUnit: text('length_unit', { enum: LENGTH_UNITS }).notNull().default('in'),
+	/** The location where the user is now (location.id). Null: everywhere. */
+	currentLocationId: text('current_location_id'),
 	updatedAt: text('updated_at').notNull()
 });
 

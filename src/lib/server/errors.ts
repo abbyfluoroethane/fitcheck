@@ -3,10 +3,10 @@
 // - MCP: both -> a tool result with isError: true and the message as text.
 
 export class NotFoundError extends Error {
-	readonly kind: 'item' | 'photo';
+	readonly kind: 'item' | 'photo' | 'location';
 	readonly id: string;
 
-	constructor(kind: 'item' | 'photo', id: string) {
+	constructor(kind: 'item' | 'photo' | 'location', id: string) {
 		super(`No ${kind} with id ${id}`);
 		this.name = 'NotFoundError';
 		this.kind = kind;

@@ -1,4 +1,4 @@
-// In-memory fakes of the item service and the photo service. Import them from *.test.ts files
+// In-memory fakes of the item, location, profile and photo services. Import them from *.test.ts files
 // only. They obey the same contracts as the real services, so a builder can test the MCP tools
 // or a route before the real services exist.
 //
@@ -21,6 +21,16 @@ import {
 } from '../../shared/profile';
 import { checkCurrentSizes, measurementError, type ProfileService } from '../profile';
 import { ulid } from 'ulid';
+import {
+	compareLocations,
+	DEFAULT_LOCATION_NAME,
+	locationNameSchema,
+	nameTaken,
+	type Location
+} from '../../shared/locations';
+import { setsLastWorn, type Wear } from '../../shared/wear';
+import type { LocationService } from '../locations';
+import { z } from 'zod';
 import { DEFAULT_SECTIONS, canonicalSection, isDefaultSection } from '../../shared/sections';
 import {
 	CATEGORIES,
@@ -29,6 +39,8 @@ import {
 	itemCreateSchema,
 	itemFiltersSchema,
 	itemUpdateSchema,
+	bulkUpdateSchema,
+	MAX_BULK_IDS,
 	variantCreateSchema,
 	type CategorySections,
 	type ItemGroup,
@@ -78,12 +90,55 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 	const currentSizes = new Map<SizeSystem, CurrentSize>();
 	const measurements = new Map<string, Measurement>();
 	let lengthUnit: LengthUnit = 'in';
+	let currentLocationId: string | null = null;
+	/** Locations without itemCount. */
+	const locations = new Map<string, Omit<Location, 'itemCount'>>();
 	const current = (): CurrentSizes =>
 		Object.fromEntries([...currentSizes.values()].map((entry) => [entry.sizeSystem, entry.size]));
 	const photos = new Map<string, Photo>();
 	let clock = Date.parse('2026-01-01T00:00:00.000Z');
 	/** Each call gives a later time, so tests can compare timestamps. */
 	const now = () => new Date((clock += 1000)).toISOString();
+
+	const activeLocations = () =>
+		[...locations.values()].filter((entry) => entry.archivedAt === null).sort(compareLocations);
+	const ensureDefault = (): Omit<Location, 'itemCount'> => {
+		const active = activeLocations();
+		const found = active.find((entry) => entry.isDefault);
+		if (found) return found;
+		if (active.length > 0) {
+			active[0].isDefault = true;
+			return active[0];
+		}
+		const made = {
+			id: ulid(),
+			name: DEFAULT_LOCATION_NAME,
+			sortOrder: 0,
+			isDefault: true,
+			archivedAt: null,
+			createdAt: now()
+		};
+		locations.set(made.id, made);
+		return made;
+	};
+	/** The same check and message as activeLocationOrThrow (locations.ts). */
+	const activeLocationOrThrow = (id: string, path = 'locationId') => {
+		const found = locations.get(id);
+		if (found && found.archivedAt === null) return found;
+		const names = activeLocations().map((entry) => entry.name);
+		const choices = names.length > 0 ? ` Choose one of: ${names.join(', ')}.` : '';
+		throw new ValidationError([
+			{
+				path,
+				message: found
+					? `The location ${found.name} is archived.${choices}`
+					: `No location with id ${id}.${choices}`
+			}
+		]);
+	};
+	const today = () => new Date().toISOString().slice(0, 10);
+	const wearChanges = (wear: Wear | undefined): { wear?: Wear; lastWornAt?: string } =>
+		wear === undefined ? {} : setsLastWorn(wear) ? { wear, lastWornAt: today() } : { wear };
 
 	const photosOf = (itemId: string): Photo[] =>
 		[...photos.values()]
@@ -157,6 +212,8 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			});
 			if (!keys.includes(stored[field] ?? '')) return false;
 		}
+		if (filters.locationId && !filters.locationId.includes(stored.locationId)) return false;
+		if (filters.wear && !filters.wear.includes(stored.wear)) return false;
 		if (filters.fitStatus) {
 			const { statuses, unknown } = filters.fitStatus;
 			const ok = stored.fitStatus ? statuses.includes(stored.fitStatus) : unknown;
@@ -219,11 +276,16 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 				const parsed = parseOrThrow(itemCreateSchema, input);
 				const sized = sizeOrThrow(parsed.category, parsed.section, parsed);
 				const styled = stylesOrThrow(parsed.category, parsed.section, splitStyles(parsed).styles);
+				const home = parsed.locationId ? activeLocationOrThrow(parsed.locationId) : ensureDefault();
 				const time = now();
 				const id = ulid();
 				const stored: StoredItem = {
 					id,
 					groupId: id,
+					locationId: home.id,
+					wear: 'clean',
+					lastWornAt: null,
+					...wearChanges(parsed.wear),
 					category: parsed.category,
 					section: canonicalSection(parsed.category, parsed.section),
 					name: parsed.name,
@@ -254,8 +316,10 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			return Promise.resolve().then(() => {
 				const parsed = parseOrThrow(itemUpdateSchema, patch);
 				const stored = mustGet(id);
-				const { tags, sizeSystem, size, sizeWidth, fitStatus, ...others } = parsed;
+				const { tags, sizeSystem, size, sizeWidth, fitStatus, locationId, wear, ...others } =
+					parsed;
 				const { styles, rest: fields } = splitStyles(others);
+				if (locationId !== undefined) activeLocationOrThrow(locationId);
 				const sized = sizeOrThrow(
 					fields.category ?? stored.category,
 					fields.section ?? stored.section,
@@ -270,6 +334,8 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 				Object.assign(stored, styled);
 				Object.assign(stored, resolveFitStatus(fitStatus, sized, current(), stored));
 				stored.section = canonicalSection(stored.category, stored.section);
+				if (locationId !== undefined) stored.locationId = locationId;
+				Object.assign(stored, wearChanges(wear));
 				if (tags) stored.tags = cleanTags(tags);
 				stored.updatedAt = now();
 				if (
@@ -397,11 +463,18 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 					fit: parsed.fit,
 					fitNotes: parsed.fitNotes
 				});
+				const home = parsed.locationId
+					? activeLocationOrThrow(parsed.locationId).id
+					: base.locationId;
 				const time = now();
 				const shared = Object.fromEntries(SHARED_STYLE_FIELDS.map((field) => [field, base[field]]));
 				const stored: StoredItem = {
 					id: ulid(),
 					groupId: base.groupId,
+					locationId: home,
+					wear: 'clean',
+					lastWornAt: null,
+					...wearChanges(parsed.wear),
 					category: base.category,
 					section: base.section,
 					name: base.name,
@@ -457,6 +530,164 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 				}
 				return toDetail(stored);
 			});
+		},
+		bulkUpdate(ids, patch) {
+			return Promise.resolve().then(() => {
+				const parsed = parseOrThrow(bulkUpdateSchema, patch);
+				const unique = [...new Set(ids)];
+				if (unique.length > MAX_BULK_IDS) {
+					throw new ValidationError([
+						{ path: 'ids', message: `Give at most ${MAX_BULK_IDS} items at once.` }
+					]);
+				}
+				const targets = unique.map(mustGet);
+				if (parsed.locationId !== undefined) activeLocationOrThrow(parsed.locationId);
+				const time = now();
+				for (const stored of targets) {
+					if (parsed.locationId !== undefined) stored.locationId = parsed.locationId;
+					Object.assign(stored, wearChanges(parsed.wear));
+					stored.updatedAt = time;
+				}
+				return targets.length;
+			});
+		},
+		markClean(locationId) {
+			return Promise.resolve().then(() => {
+				if (!locations.has(locationId)) throw new NotFoundError('location', locationId);
+				let changed = 0;
+				const time = now();
+				for (const stored of live()) {
+					if (stored.locationId !== locationId || stored.wear !== 'dirty') continue;
+					stored.wear = 'clean';
+					stored.updatedAt = time;
+					changed += 1;
+				}
+				return changed;
+			});
+		}
+	};
+
+	const countIn = (locationId: string) =>
+		live().filter((stored) => stored.locationId === locationId).length;
+	const withCount = (entry: Omit<Location, 'itemCount'>): Location => ({
+		...entry,
+		itemCount: countIn(entry.id)
+	});
+	const activeOrNotFound = (id: string) => {
+		const found = locations.get(id);
+		if (!found || found.archivedAt !== null) throw new NotFoundError('location', id);
+		return found;
+	};
+	const checkName = (raw: string, exceptId?: string): string => {
+		const { name } = parseOrThrow(z.object({ name: locationNameSchema }), { name: raw });
+		if (nameTaken(activeLocations(), name, exceptId)) {
+			throw new ValidationError([
+				{ path: 'name', message: `A location named ${name} exists already. Choose another name.` }
+			]);
+		}
+		return name;
+	};
+	const listLocations = (includeArchived: boolean): Location[] => {
+		ensureDefault();
+		return [...locations.values()]
+			.filter((entry) => includeArchived || entry.archivedAt === null)
+			.sort(compareLocations)
+			.map(withCount);
+	};
+
+	const locationService: LocationService = {
+		list(options = {}) {
+			return Promise.resolve().then(() => listLocations(options.includeArchived ?? false));
+		},
+		get(id) {
+			const found = locations.get(id);
+			return Promise.resolve(found ? withCount(found) : null);
+		},
+		getDefault() {
+			return Promise.resolve().then(() => withCount(ensureDefault()));
+		},
+		create(raw) {
+			return Promise.resolve().then(() => {
+				ensureDefault();
+				const name = checkName(raw);
+				const made = {
+					id: ulid(),
+					name,
+					sortOrder: Math.max(-1, ...[...locations.values()].map((entry) => entry.sortOrder)) + 1,
+					isDefault: false,
+					archivedAt: null,
+					createdAt: now()
+				};
+				locations.set(made.id, made);
+				return withCount(made);
+			});
+		},
+		rename(id, raw) {
+			return Promise.resolve().then(() => {
+				const found = activeOrNotFound(id);
+				found.name = checkName(raw, id);
+				return withCount(found);
+			});
+		},
+		reorder(ids) {
+			return Promise.resolve().then(() => {
+				ensureDefault();
+				const active = activeLocations();
+				const known = new Set(active.map((entry) => entry.id));
+				if (
+					new Set(ids).size !== ids.length ||
+					ids.length !== active.length ||
+					ids.some((id) => !known.has(id))
+				) {
+					throw new ValidationError([
+						{ path: 'ids', message: 'List every location that is not archived, each one time.' }
+					]);
+				}
+				ids.forEach((id, index) => {
+					const found = locations.get(id);
+					if (found) found.sortOrder = index;
+				});
+				return listLocations(false);
+			});
+		},
+		setDefault(id) {
+			return Promise.resolve().then(() => {
+				const found = activeOrNotFound(id);
+				for (const entry of locations.values()) entry.isDefault = false;
+				found.isDefault = true;
+				return withCount(found);
+			});
+		},
+		archive(id, moveToId) {
+			return Promise.resolve().then(() => {
+				const found = activeOrNotFound(id);
+				if (found.isDefault) {
+					throw new ValidationError([
+						{
+							path: 'id',
+							message: `${found.name} is the default location. Make another location the default first.`
+						}
+					]);
+				}
+				if (moveToId === id) {
+					throw new ValidationError([
+						{ path: 'moveToId', message: 'Choose another location for the items.' }
+					]);
+				}
+				const target = activeLocationOrThrow(moveToId, 'moveToId');
+				let moved = 0;
+				const time = now();
+				for (const stored of items.values()) {
+					if (stored.locationId !== id) continue;
+					stored.locationId = target.id;
+					stored.updatedAt = time;
+					moved += 1;
+				}
+				if (currentLocationId === id) currentLocationId = null;
+				found.archivedAt = now();
+				found.isDefault = false;
+				return { location: { ...found, itemCount: 0 }, moved };
+			});
 		}
 	};
 
@@ -466,7 +697,8 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 			lengthUnit,
 			latest: latestMeasurements(history),
 			history,
-			currentSizes: SIZE_SYSTEMS.flatMap((system) => currentSizes.get(system) ?? [])
+			currentSizes: SIZE_SYSTEMS.flatMap((system) => currentSizes.get(system) ?? []),
+			currentLocationId
 		};
 	};
 
@@ -502,7 +734,14 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 						]);
 					}
 				}
+				const here =
+					data.currentLocationId === undefined
+						? currentLocationId
+						: data.currentLocationId === null
+							? null
+							: activeLocationOrThrow(data.currentLocationId, 'currentLocationId').id;
 				lengthUnit = unit;
+				currentLocationId = here;
 				for (const entry of added) measurements.set(entry.id, entry);
 				for (const id of data.removeMeasurements ?? []) measurements.delete(id);
 				const changed = new Set<SizeSystem>();
@@ -643,6 +882,7 @@ export function createFakeServices(fakeOptions: FakeOptions = {}): FakeServices 
 
 	return {
 		items: itemService,
+		locations: locationService,
 		photos: photoService,
 		profile: profileService,
 		photoIds: () => [...photos.keys()],

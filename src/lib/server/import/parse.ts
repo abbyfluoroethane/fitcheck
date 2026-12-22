@@ -14,6 +14,8 @@ export interface ParsedRow {
 	color: string;
 	colorSecondary: string | null;
 	fit: string | null;
+	/** The location name, from the optional Location column. Null: the default location. */
+	location: string | null;
 	status: Status;
 	notes: string;
 }
@@ -40,7 +42,7 @@ export class ParseError extends Error {
 	}
 }
 
-const KNOWN_COLUMNS = ['item', 'color', 'fit', 'status', 'notes'] as const;
+const KNOWN_COLUMNS = ['item', 'color', 'fit', 'location', 'status', 'notes'] as const;
 type Column = (typeof KNOWN_COLUMNS)[number];
 
 /** Splits a table line into cells. `\|` stays in the cell as a pipe. */
@@ -206,6 +208,7 @@ export function parseWardrobeMarkdown(text: string): ParseResult {
 			color: color ?? '',
 			colorSecondary,
 			fit: values.fit || null,
+			location: values.location || null,
 			status,
 			notes: [values.notes ?? '', ...lost].filter(Boolean).join('\n')
 		});
