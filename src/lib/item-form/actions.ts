@@ -185,7 +185,9 @@ export async function addVariant(
 			size: formText(data, 'size') || null,
 			sizeWidth: (formText(data, 'sizeWidth') || null) as VariantCreate['sizeWidth'],
 			fit: formText(data, 'fit') || null,
-			fitNotes: formText(data, 'fitNotes') || null
+			fitNotes: formText(data, 'fitNotes') || null,
+			// Empty: the service copies the location of the base item.
+			...(formText(data, 'locationId') ? { locationId: formText(data, 'locationId') } : {})
 		})
 	);
 }

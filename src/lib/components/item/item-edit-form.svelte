@@ -34,6 +34,8 @@
 	import { UNIT_LABELS, type Unit } from '../../shared/units';
 	import { cn } from '../../utils';
 	import ColorSwatches from '../shared/color-swatches.svelte';
+	import LocationPicker from '../shared/location-picker.svelte';
+	import type { Location } from '../../shared/locations';
 	import QuantityField from '../shared/quantity-field.svelte';
 	import Combobox from './combobox.svelte';
 	import ItemDetailFields from './item-detail-fields.svelte';
@@ -44,12 +46,15 @@
 		categorySections,
 		fieldValues,
 		tags: tagsInUse,
+		locations,
 		onDone
 	}: {
 		item: ItemDetail;
 		categorySections: CategorySections[];
 		fieldValues: FieldValues;
 		tags: TagCount[];
+		/** The live locations in their order. */
+		locations: Location[];
 		/** Runs after a good save or a cancel. */
 		onDone: (saved: boolean) => void;
 	} = $props();
@@ -70,6 +75,7 @@
 	let fitNotes = $state(start.fitNotes ?? '');
 	let acquiredOn = $state(start.acquiredOn ?? '');
 	let notes = $state(start.notes);
+	let locationId = $state(start.locationId);
 	let sizeState = $state<PickerState | undefined>(undefined);
 	let styleState = $state<StyleState>(styleStateFrom(start));
 	let issues = $state<Record<string, string>>({});
@@ -150,6 +156,7 @@
 	clearOnChange(['acquiredOn'], () => acquiredOn);
 	clearOnChange(['tags'], () => tags);
 	clearOnChange(['notes'], () => notes);
+	clearOnChange(['locationId'], () => locationId);
 
 	/** The form as text, to see whether anything changed since it opened. */
 	const snapshot = () =>
@@ -216,7 +223,10 @@
 		};
 	}}
 >
-	<ItemFormSection legend="Basics" invalid={Boolean(invalid('name', 'category', 'section'))}>
+	<ItemFormSection
+		legend="Basics"
+		invalid={Boolean(invalid('name', 'category', 'section', 'locationId'))}
+	>
 		<Field.Field data-invalid={invalid('name')} class={FIELD}>
 			<Field.Label for="item-name" class={INVALID_LABEL}>Name</Field.Label>
 			<Input
@@ -264,6 +274,22 @@
 				<Field.Error errors={fieldErrors(issues.section)} />
 			</Field.Field>
 		</div>
+
+		{#if locations.length > 1}
+			<Field.Field data-invalid={invalid('locationId')} class={FIELD}>
+				<Field.Label for="item-location" class={INVALID_LABEL}>Location</Field.Label>
+				<LocationPicker
+					id="item-location"
+					{locations}
+					bind:value={locationId}
+					invalid={Boolean(issues.locationId)}
+				/>
+				{#if item.variants.length > 0}
+					<Field.Description>Only this variant moves.</Field.Description>
+				{/if}
+				<Field.Error errors={fieldErrors(issues.locationId)} />
+			</Field.Field>
+		{/if}
 	</ItemFormSection>
 
 	<ItemFormSection

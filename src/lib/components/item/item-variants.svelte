@@ -1,6 +1,6 @@
 <script lang="ts">
 	// The variant group of an item: the other colors and sizes of the same thing. Lists every
-	// variant with its photo, color, size and status, adds a new variant, joins another group, or
+	// variant with its photo, color, size, status, location and wear state, adds a new variant, joins another group, or
 	// leaves the group. The name, brand, model, category and section belong to the whole group.
 	// Add and group open over the page: a Dialog on a wide screen, a Drawer on a phone.
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -16,6 +16,10 @@
 	import { itemUrl } from '../../shell/nav';
 	import { cn } from '../../utils';
 	import ColorSwatches from '../shared/color-swatches.svelte';
+	import LocationPicker from '../shared/location-picker.svelte';
+	import { locationName } from '../../item-form/location';
+	import type { Location } from '../../shared/locations';
+	import { WEAR_LABELS } from '../../shared/wear';
 	import ItemPhoto from '../shared/item-photo.svelte';
 	import SizePicker from '../shared/size-picker.svelte';
 	import StatusBadge from '../shared/status-badge.svelte';
@@ -39,7 +43,25 @@
 		count: number;
 	}
 
-	let { item, joinTargets }: { item: ItemDetail; joinTargets: JoinTarget[] } = $props();
+	let {
+		item,
+		joinTargets,
+		locations
+	}: {
+		item: ItemDetail;
+		joinTargets: JoinTarget[];
+		/** The live locations in their order. */
+		locations: Location[];
+	} = $props();
+
+	/** The location and the wear state of a variant, like "Dresser · Dirty". Clean is not shown. */
+	const placeText = (variant: Item) =>
+		[
+			locations.length > 1 ? locationName(locations, variant.locationId) : null,
+			variant.wear !== 'clean' ? WEAR_LABELS[variant.wear] : null
+		]
+			.filter(Boolean)
+			.join(' · ');
 
 	const all: Item[] = $derived(
 		[item, ...item.variants].sort(
@@ -52,6 +74,9 @@
 	let joinOpen = $state(false);
 	let color = $state('');
 	let fitNotes = $state('');
+	// A new variant starts in the location of this one.
+	/* svelte-ignore state_referenced_locally */
+	let variantLocation = $state(item.locationId);
 	let busy = $state<string | null>(null);
 	let targetId = $state('');
 	const target = $derived(joinTargets.find((entry) => entry.id === targetId) ?? null);
@@ -106,8 +131,12 @@
 					.join(' · ') || 'No color or size'}
 			</span>
 		</span>
-		{#if variant.id === item.id}
-			<span class="text-xs text-muted-foreground">This one</span>
+		{#if variant.id === item.id || placeText(variant)}
+			<span class="truncate text-xs text-muted-foreground">
+				{[variant.id === item.id ? 'This one' : null, placeText(variant)]
+					.filter(Boolean)
+					.join(' · ')}
+			</span>
 		{/if}
 	</span>
 	{#if variant.archivedAt}
@@ -268,6 +297,7 @@
 			addOpen = false;
 			color = '';
 			fitNotes = '';
+			variantLocation = item.locationId;
 			if (typeof data.id === 'string') void goto(itemUrl(data.id));
 		})}
 	>
@@ -304,6 +334,12 @@
 					bind:value={fitNotes}
 				/>
 			</Field.Field>
+			{#if locations.length > 1}
+				<Field.Field>
+					<Field.Label for="variant-location">Location</Field.Label>
+					<LocationPicker id="variant-location" {locations} bind:value={variantLocation} />
+				</Field.Field>
+			{/if}
 		</Field.Group>
 	</form>
 	{#snippet footer()}

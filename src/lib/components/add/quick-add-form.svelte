@@ -14,6 +14,8 @@
 	import StatusToggle from '#lib/components/shared/status-toggle.svelte';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.ts';
 	import ColorSwatches from '#lib/components/shared/color-swatches.svelte';
+	import LocationPicker from '#lib/components/shared/location-picker.svelte';
+	import type { Location } from '#lib/shared/locations.ts';
 	import { CategoryIcon, ItemPhoto } from '#lib/components/shared/index.ts';
 	import { SELECTED } from '#lib/components/shared/selected.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -55,7 +57,9 @@
 		categorySections: CategorySections[];
 		fieldValues: FieldValues;
 		tags: TagCount[];
-		defaults: { category: string; section: string };
+		defaults: { category: string; section: string; locationId: string };
+		/** The live locations in their order. The picker shows from two. */
+		locations: Location[];
 		issues?: Record<string, string>;
 		values?: Record<string, string>;
 	}
@@ -64,6 +68,7 @@
 		fieldValues,
 		tags: tagsInUse,
 		defaults,
+		locations,
 		issues: postedIssues = {},
 		values = {}
 	}: Props = $props();
@@ -103,6 +108,9 @@
 	let acquiredOn = $state(start.acquiredOn ?? '');
 	let tags = $state(start.tags ?? '');
 	let notes = $state(start.notes ?? '');
+	// "Save and add next" keeps the location, like the category and the section.
+	/* svelte-ignore state_referenced_locally */
+	let locationId = $state(start.locationId || defaults.locationId);
 
 	/** The issues on screen: those of the last post, less the fields changed since. */
 	/* svelte-ignore state_referenced_locally */
@@ -142,6 +150,7 @@
 	clearOnChange(['acquiredOn'], () => acquiredOn);
 	clearOnChange(['tags'], () => tags);
 	clearOnChange(['notes'], () => notes);
+	clearOnChange(['locationId'], () => locationId);
 
 	const DETAIL_FIELDS = new Set([
 		'status',
@@ -477,6 +486,20 @@
 		{#if issues.quantity}<Field.Error>{issues.quantity}</Field.Error>{/if}
 		{#if issues.unit}<Field.Error>{issues.unit}</Field.Error>{/if}
 	</Field.Field>
+
+	{#if locations.length > 1}
+		<Field.Field data-invalid={invalid('locationId')} class={FIELD}>
+			<Field.Label for="add-location" class={INVALID_LABEL}>Location</Field.Label>
+			<LocationPicker
+				id="add-location"
+				{locations}
+				bind:value={locationId}
+				disabled={saving !== null}
+				invalid={Boolean(issues.locationId)}
+			/>
+			{#if issues.locationId}<Field.Error>{issues.locationId}</Field.Error>{/if}
+		</Field.Field>
+	{/if}
 
 	<Collapsible.Root open={detailsOpen} onOpenChange={toggleDetails} class="flex flex-col gap-6">
 		<Collapsible.Trigger

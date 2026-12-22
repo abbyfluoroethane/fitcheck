@@ -74,11 +74,28 @@ describe('itemCreateFromForm', () => {
 	it('keeps a status that the form sends', () => {
 		expect(itemCreateFromForm(form({ status: 'love' })).status).toBe('love');
 	});
+
+	it('reads the location and the wear state, and leaves empty ones out', () => {
+		const input = itemCreateFromForm(form({ locationId: 'L1', wear: 'worn' }));
+		expect(input.locationId).toBe('L1');
+		expect(input.wear).toBe('worn');
+		const empty = itemCreateFromForm(form({ locationId: '', wear: '' }));
+		expect('locationId' in empty).toBe(false);
+		expect('wear' in empty).toBe(false);
+	});
 });
 
 describe('itemUpdateFromForm', () => {
 	it('leaves out the fields that the form does not send', () => {
 		expect(itemUpdateFromForm(form({ name: 'New' }))).toEqual({ name: 'New' });
+	});
+
+	it('moves the variant and sets its wear state', () => {
+		expect(itemUpdateFromForm(form({ locationId: 'L2', wear: 'dirty' }))).toEqual({
+			locationId: 'L2',
+			wear: 'dirty'
+		});
+		expect(itemUpdateFromForm(form({ locationId: '', wear: '' }))).toEqual({});
 	});
 
 	it('turns empty nullable fields into null and splits tags', () => {

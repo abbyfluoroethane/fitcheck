@@ -7,9 +7,13 @@ import {
 	closetNav,
 	initials,
 	itemUrl,
+	locationNav,
 	navSection,
+	onlyLocation,
+	switcherLabel,
 	totalCount
 } from './nav';
+import type { Location } from '../shared/locations';
 
 const categories: CategorySections[] = [
 	{ category: 'tops', label: 'Tops', count: 3, sections: [] },
@@ -78,6 +82,13 @@ describe('addUrlFor', () => {
 		);
 	});
 
+	it('carries the location when the closet shows exactly one', () => {
+		expect(at('/closet?location=L1&category=tops')).toBe('/add?category=tops&location=L1');
+		expect(at('/closet?location=L1&location=L2')).toBe('/add');
+		expect(at('/closet?location=L1&location=L1')).toBe('/add?location=L1');
+		expect(at('/items/x?location=L1')).toBe('/add');
+	});
+
 	it('drops a section with no category and an unknown category', () => {
 		expect(at('/closet?section=T-shirts')).toBe('/add');
 		expect(at('/closet?category=hats&section=x')).toBe('/add');
@@ -104,5 +115,41 @@ describe('backCrumb', () => {
 	it('gives null on a top-level screen', () => {
 		expect(backCrumb([{ label: 'Overview' }])).toBeNull();
 		expect(backCrumb([])).toBeNull();
+	});
+});
+
+describe('locations', () => {
+	const location = (id: string, name: string, itemCount: number, isDefault = false): Location => ({
+		id,
+		name,
+		sortOrder: 0,
+		isDefault,
+		archivedAt: null,
+		createdAt: '2026-01-01T00:00:00.000Z',
+		itemCount
+	});
+
+	it('gives one entry per location with its count and closet address', () => {
+		expect(locationNav([location('L1', 'Home', 4, true), location('L2', 'Cabin', 0)])).toEqual([
+			{ id: 'L1', name: 'Home', count: 4, href: '/closet?location=L1', isDefault: true },
+			{ id: 'L2', name: 'Cabin', count: 0, href: '/closet?location=L2', isDefault: false }
+		]);
+	});
+
+	it('finds the one location of a closet address', () => {
+		expect(onlyLocation(new URLSearchParams('location=L1'))).toBe('L1');
+		expect(onlyLocation(new URLSearchParams(''))).toBeNull();
+		expect(onlyLocation(new URLSearchParams('location=L1&location=L2'))).toBeNull();
+		expect(onlyLocation(new URLSearchParams('location='))).toBeNull();
+	});
+
+	it('names the current location in the switcher', () => {
+		const list = [
+			{ id: 'L1', name: 'Home' },
+			{ id: 'L2', name: 'Cabin' }
+		];
+		expect(switcherLabel(list, 'L2')).toBe('At: Cabin');
+		expect(switcherLabel(list, null)).toBe('Everywhere');
+		expect(switcherLabel(list, 'gone')).toBe('Everywhere');
 	});
 });
