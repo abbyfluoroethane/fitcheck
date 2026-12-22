@@ -8,3 +8,4 @@ export { default as ItemHeader } from './item-header.svelte';
 export { default as ItemPhotos } from './item-photos.svelte';
 export { default as ItemStatus } from './item-status.svelte';
 export { default as ItemVariants } from './item-variants.svelte';
+export { default as ItemWear } from './item-wear.svelte';

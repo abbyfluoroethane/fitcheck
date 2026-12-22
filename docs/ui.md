@@ -81,6 +81,8 @@ File names of components are kebab-case, like the shadcn-svelte files.
 `(app)/+layout.svelte` puts `AppShell` around a screen: `Sidebar.Provider`, the sidebar, `Sidebar.Inset` with the header, then the screen.
 
 - Sidebar entries: Add item (primary), Overview, Closet with the eight categories and their counts, Settings. The footer has the theme menu and the owner with a menu (settings, sign out).
+- With two or more locations, the header of the sidebar has the location switcher ("At: Home", or "Everywhere"). It posts to the `currentLocation` action of `/profile`. It does not filter the closet. A "Locations" group lists each location with its count and links to `/closet?location=<id>`. The group hides in icon mode, the switcher stays.
+- Quick add starts on a location in this order: the `location` of the add address (`addUrlFor` carries it when the closet shows exactly one location), then the current location, then the default (`quickAddLocation` in `item-form/location.ts`).
 - On a wide screen the sidebar collapses to icons: the trigger, the rail, or Ctrl+B / Cmd+B. The `sidebar_state` cookie keeps the state, and `(app)/+layout.server.ts` reads it for the first paint.
 - Under 768 px the sidebar is a Sheet that the `Sidebar.Trigger` opens. It closes after a navigation. There is no bottom tab bar (decided again in package G). The header also shows an Add button on a phone.
 - The shell has a "Skip to content" link to `#content`, and `NavProgress` (a thin bar while a navigation takes more than 150 ms). Error screens use `shell/error-message.svelte`.
@@ -107,7 +109,7 @@ The root layout puts `title` in the browser tab. The header shows `crumbs`. The 
 | Overview  | `/`                                                                                                                                                | `HOME_PATH`                       |
 | Closet    | `/closet?category=&section=&color=&sizeSystem=&size=&tag=&status=&q=&archived=1`, plus one parameter per style value (`cut=straight&cut=wide_leg`) | `closetUrl()` in `closet/filters` |
 | Item      | `/items/<id>`                                                                                                                                      | `itemUrl(id)` in `shell/nav`      |
-| Quick add | `/add?category=&section=`                                                                                                                          | `addUrl()` in `shell/nav`         |
+| Quick add | `/add?category=&section=&location=`                                                                                                                | `addUrl()` in `shell/nav`         |
 | Settings  | `/settings`                                                                                                                                        | `SETTINGS_PATH`                   |
 | Setup     | `/setup?step=<id>`                                                                                                                                 | `stepUrl()` in `setup/steps`      |
 | Login     | `/auth/login?returnTo=`                                                                                                                            |                                   |
@@ -118,20 +120,21 @@ Links are plain `href` values from these helpers. fitcheck has no base path, so 
 
 Import them from `#lib/components/shared/index.ts`. A builder does not change them in silence. If a change is necessary, make it and describe it first in the report.
 
-| Component          | Props                                                                           | Use                                                                   |
-| ------------------ | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `Page`             | `width?: 'full' \| 'narrow'`, `class?`, children                                | The body of every screen in the shell. `narrow` is one column, 42 rem |
-| `PageHeader`       | `title`, `description?`, `actions?` (snippet), `class?`                         | The `h1` of a screen with its buttons                                 |
-| `SectionHeading`   | `title`, `count?`, `action?` (snippet), `class?`                                | The `h2` of a part of a screen                                        |
-| `ItemGrid`         | `class?`, children                                                              | The grid: 2 columns on a phone, then columns of 10 rem                |
-| `ItemCard`         | `item: Item`, `showSection?`, `showStatus?: 'attention' \| 'always' \| 'never'` | One item in a grid: 3:4 photo, name, one plain meta line. A link      |
-| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `sizes?`, `loading?`, `class?`                  | One studio photo (`sm`/`md` srcset) on the tile, or the placeholder   |
-| `PhotoPlaceholder` | `category?`, `class?`                                                           | Fills a box when there is no photo                                    |
-| `CategoryIcon`     | `category`, `class?`                                                            | The icon of a category                                                |
-| `StatusBadge`      | `status`, `onPhoto?`, `class?`                                                  | The status as a `Badge`. `onPhoto` gives it a solid background        |
-| `StatusToggle`     | `bind:value`, `name?`, `onValueChange?`, `disabled?`, `size?`, `class?`         | The status quick switch. With `name` it posts in a form               |
-| `CenteredPage`     | `width?: 'sm' \| 'lg'`, `class?`, children                                      | A screen with no sidebar: login, setup, errors                        |
-| `Brand`            | `wordmark?`, `size?: 'md' \| 'lg'`, `class?`                                    | The hanger mark on a lilac tile, with the lowercase wordmark          |
+| Component          | Props                                                                                       | Use                                                                   |
+| ------------------ | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Page`             | `width?: 'full' \| 'narrow'`, `class?`, children                                            | The body of every screen in the shell. `narrow` is one column, 42 rem |
+| `PageHeader`       | `title`, `description?`, `actions?` (snippet), `class?`                                     | The `h1` of a screen with its buttons                                 |
+| `SectionHeading`   | `title`, `count?`, `action?` (snippet), `class?`                                            | The `h2` of a part of a screen                                        |
+| `ItemGrid`         | `class?`, children                                                                          | The grid: 2 columns on a phone, then columns of 10 rem                |
+| `ItemCard`         | `item: Item`, `showSection?`, `showStatus?: 'attention' \| 'always' \| 'never'`             | One item in a grid: 3:4 photo, name, one plain meta line. A link      |
+| `ItemPhoto`        | `photoId`, `category?`, `alt?`, `sizes?`, `loading?`, `class?`                              | One studio photo (`sm`/`md` srcset) on the tile, or the placeholder   |
+| `PhotoPlaceholder` | `category?`, `class?`                                                                       | Fills a box when there is no photo                                    |
+| `CategoryIcon`     | `category`, `class?`                                                                        | The icon of a category                                                |
+| `StatusBadge`      | `status`, `onPhoto?`, `class?`                                                              | The status as a `Badge`. `onPhoto` gives it a solid background        |
+| `StatusToggle`     | `bind:value`, `name?`, `onValueChange?`, `disabled?`, `size?`, `class?`                     | The status quick switch. With `name` it posts in a form               |
+| `CenteredPage`     | `width?: 'sm' \| 'lg'`, `class?`, children                                                  | A screen with no sidebar: login, setup, errors                        |
+| `Brand`            | `wordmark?`, `size?: 'md' \| 'lg'`, `class?`                                                | The hanger mark on a lilac tile, with the lowercase wordmark          |
+| `LocationPicker`   | `locations`, `bind:value`, `id?`, `name?` (`locationId`), `disabled?`, `invalid?`, `class?` | A `NativeSelect` of the live locations in order. Import it by path    |
 
 Status looks are in `src/lib/shared/status.ts`: love is `default`, OK is `secondary`, rarely worn is `outline`, donate is `destructive`.
 

@@ -15,6 +15,7 @@
 		fieldValues={data.fieldValues}
 		tags={data.tags}
 		defaults={data.defaults}
+		locations={data.locations}
 		issues={failed?.issues}
 		values={failed?.values}
 	/>

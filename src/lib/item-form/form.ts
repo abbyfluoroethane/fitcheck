@@ -81,6 +81,11 @@ export function itemCreateFromForm(data: FormData): ItemCreate {
 	}
 	const status = formText(data, 'status');
 	if (status !== '') input.status = status as ItemCreate['status'];
+	// An empty location means "the default". An empty wear means "clean".
+	const locationId = formText(data, 'locationId').trim();
+	if (locationId !== '') input.locationId = locationId;
+	const wear = formText(data, 'wear');
+	if (wear !== '') input.wear = wear;
 	const quantity = formQuantity(data);
 	if (quantity !== undefined) input.quantity = quantity;
 	// An empty unit means "pick from the section" (defaultUnit in the service).
@@ -122,6 +127,10 @@ export function itemUpdateFromForm(data: FormData): ItemUpdate {
 		if (data.has(field)) Object.assign(patch, { [field]: formTextOrNull(data, field) });
 	}
 	if (data.has('tags')) patch.tags = parseTags(formText(data, 'tags'));
+	// Location and wear belong to this variant. An empty value leaves them as they are.
+	const locationId = formText(data, 'locationId').trim();
+	if (locationId !== '') patch.locationId = locationId;
+	if (formText(data, 'wear') !== '') patch.wear = formText(data, 'wear');
 	const quantity = formQuantity(data);
 	if (quantity !== undefined) patch.quantity = quantity;
 	if (formText(data, 'unit') !== '') patch.unit = formText(data, 'unit') as ItemUpdate['unit'];
