@@ -17,7 +17,8 @@ export interface LocationServices {
 	profile: ProfileService;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The local date (YYYY-MM-DD), in the time zone of the server (TZ) or the browser.
+const today = () => new Date().toLocaleDateString('en-CA');
 
 export function describeLocationServiceContract(
 	name: string,

@@ -52,7 +52,8 @@ export interface ProfileService {
 const { profile, measurement, currentSize } = schema;
 
 /** Today as YYYY-MM-DD, in UTC. */
-const today = () => new Date().toISOString().slice(0, 10);
+// The local date (YYYY-MM-DD), in the time zone of the server (TZ) or the browser.
+const today = () => new Date().toLocaleDateString('en-CA');
 
 /**
  * Clears the current location of the owner when it is `locationId`. Gives true when it did.
