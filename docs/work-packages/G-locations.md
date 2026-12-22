@@ -145,3 +145,25 @@ New column on `profile`: `current_location_id`, nullable. Null means "everywhere
 
 - The web closet does not start on the current location. It shows every location until you filter. Only Claude defaults to the current location.
 - Wear keeps the date only (`last_worn_at`). No wear counter for now.
+
+## Rework: closets in the sidebar, laundry as a hamper
+
+The owner used the first build (beta.16) and changed these parts. Where this section and the text above differ, this section wins.
+
+### Laundry
+
+- Wear has two states: `clean` and `dirty`. `worn` is gone. Migration `0013` turns each `worn` item into `dirty`. An input of "worn" still works as another word for dirty, because a person says "I wore that".
+- The point of wear is outfits: Claude must not pick clothes that the owner wore already. So **Claude sees every item**, clean or dirty. `search_items` and `contact_sheet` leave nothing out and add no "left out" note. Each item says its `wear`. The tool descriptions say: do not put a dirty item in an outfit unless the user asks, and call `set_wear` with `dirty` when the user says they wore something.
+- `last_worn_at` stays. Dirty sets it to today. Clean keeps it.
+- **Laundry** is a screen at `/laundry` with its own sidebar entry and a count of the dirty items. It lists every dirty item of every location, grouped by location when the user has more than one. "Laundry done" marks them all clean. Select mode marks only the chosen ones clean. With nothing dirty, it shows an empty state.
+- The item screen has one **Dirty** switch, not a three-way toggle. "Last worn" shows under it when set.
+- The closet keeps the Dirty badge on a card and "Mark dirty" and "Mark clean" in select mode. The "Laundry done" banner leaves the closet. The wear filter becomes one "Dirty" choice.
+
+### Closets in the sidebar
+
+- Each live location is a top-level sidebar entry, built like the one "Closet" entry was: its name, its item count, and its categories with counts under it. The "Locations" group at the bottom and the "At:" switcher are gone.
+- A category link of a location goes to `/closet?location=<id>&category=<category>`. A user with one location gets the plain addresses, with no `location`, so nothing changes for them.
+- Only the location that the closet shows is open. A closed entry opens on a tap, the same as now. An entry hides its categories that have no items, except in the one location a user with a single location has.
+- The closet with no `location` still shows every location. The location filter of the closet has "All locations", and the overview links go there. Bulk moves between closets work from that view.
+- The closet page of exactly one location has that location's name as its title.
+- **I'm here.** Each closet entry has a small menu with "I'm here" (sets the current location) and, on the current one, "I'm not here" (clears it). The current location has a small marker on its entry. Claude still searches the current location first, as before.
