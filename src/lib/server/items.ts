@@ -14,7 +14,7 @@
 // Locations and wear: each variant is in one location of its owner (locationId) and has a wear
 // state. A write that names no location puts a new item in the default location
 // (ensureDefaultLocation in locations.ts), and a new variant in the location of its base. Marking
-// an item worn or dirty sets lastWornAt to today. Clean keeps the date. The location service
+// an item dirty sets lastWornAt to today. Clean keeps the date. The location service
 // moves items only through moveAllItems here, so this file stays the one writer of item.
 //
 // Work package A implements createItemService. The interface is frozen: a change to it needs a
@@ -101,7 +101,7 @@ export interface ItemService {
 	/**
 	 * Changes the given fields of an item and sets updatedAt. A field that is absent does not
 	 * change. `tags`, when present, replaces the full tag list. `locationId` moves only this
-	 * variant. `wear` worn or dirty sets lastWornAt to today, clean keeps it.
+	 * variant. `wear` dirty sets lastWornAt to today, clean keeps it.
 	 * Throws NotFoundError when the id is unknown. Throws ValidationError when the input is not
 	 * valid, or the location is not the owner's or is archived.
 	 */
@@ -180,7 +180,7 @@ export interface ItemService {
 
 	/**
 	 * Sets the location, the wear state or both on many items at once, in one transaction. Each id
-	 * must be an item of the owner (archived ones too), or nothing changes. Worn or dirty sets
+	 * must be an item of the owner (archived ones too), or nothing changes. Dirty sets
 	 * lastWornAt to today. Gives the count of items, each id one time. An empty list gives 0.
 	 * Throws NotFoundError for the first unknown id. Throws ValidationError when the patch names
 	 * no field, or a location that is unknown or archived.
@@ -188,10 +188,11 @@ export interface ItemService {
 	bulkUpdate(ids: readonly string[], patch: BulkUpdate): Promise<number>;
 
 	/**
-	 * Laundry done: marks every dirty item of one location clean. Archived items stay as they are.
+	 * Laundry done: marks every dirty item of the owner clean, or with `locationId` only the dirty
+	 * items of that location. Archived items stay as they are. The last worn date stays.
 	 * Gives the count of items that changed. Throws NotFoundError when the location is unknown.
 	 */
-	markClean(locationId: string): Promise<number>;
+	markClean(locationId?: string): Promise<number>;
 }
 
 /**
@@ -1093,7 +1094,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 
 		markClean(locationId) {
 			return db.transaction((tx) => {
-				if (!loadLocation(tx, ownerId, locationId)) {
+				if (locationId !== undefined && !loadLocation(tx, ownerId, locationId)) {
 					throw new NotFoundError('location', locationId);
 				}
 				return tx
@@ -1102,7 +1103,7 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 					.where(
 						and(
 							mine,
-							eq(item.locationId, locationId),
+							locationId === undefined ? undefined : eq(item.locationId, locationId),
 							eq(item.wear, 'dirty'),
 							isNull(item.archivedAt)
 						)

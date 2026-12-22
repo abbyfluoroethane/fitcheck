@@ -4,8 +4,8 @@
 	// The whole card is a link to the item screen. With `variants`, the card stands for a whole
 	// variant group: the dots show every color, the line every size, and a corner badge counts the
 	// variants. Badges on the photo show only what needs a look: rarely worn, donate, archived,
-	// outgrown (too small or too big), worn or dirty, and a quantity other than 1, like "6 pairs".
-	// A group card shows the wear of its variants: dirty wins over worn, and "2 dirty" when only
+	// outgrown (too small or too big), dirty, and a quantity other than 1, like "6 pairs".
+	// A group card shows the wear of its variants: "Dirty" when all are, and "2 dirty" when only
 	// some are. With `location`, a third line names the location (the closet sets it when it
 	// shows more than one location). With `selectable`, the card is a checkbox in place of a link.
 	import MapPinIcon from '@lucide/svelte/icons/map-pin';
@@ -29,6 +29,7 @@
 		variants = [item],
 		showSection = true,
 		showStatus = 'attention',
+		showWear = true,
 		location = null,
 		selectable = false,
 		selected = false,
@@ -42,6 +43,8 @@
 		showSection?: boolean;
 		/** 'attention' shows the badge for rarely worn and donate only. 'always' shows every status. */
 		showStatus?: 'attention' | 'always' | 'never';
+		/** False hides the Dirty badge. The laundry screen does, because every card there is dirty. */
+		showWear?: boolean;
 		/** The location line, such as "Dresser" or "2 locations". Null hides it. */
 		location?: string | null;
 		/** Select mode: a tap toggles the checkbox and calls onSelect in place of opening the item. */
@@ -63,7 +66,7 @@
 			? item.fitStatus
 			: null
 	);
-	const wear = $derived(wearSummary(variants));
+	const wear = $derived(showWear ? wearSummary(variants) : null);
 	const statusShown = $derived(
 		showStatus === 'always' ||
 			(showStatus === 'attention' && ATTENTION_STATUSES.includes(item.status))

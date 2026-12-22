@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The wear state of an item as a Badge: worn or dirty. Clean shows nothing. With `onPhoto`, the
+	// The wear state of an item as a Badge: dirty. Clean shows nothing. With `onPhoto`, the
 	// badge sits on a solid background, so it stays readable over a photo in light and in dark.
 	import { WEAR_BADGE_VARIANT, WEAR_LABELS, type Wear } from '../../shared/wear';
 	import { cn } from '../../utils';

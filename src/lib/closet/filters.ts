@@ -1,7 +1,7 @@
 // The closet state lives in the URL:
 // /closet?category=&section=&color=&sizeSystem=&size=&tag=&status=&photo=none&q=&archived=1
-// The location and wear filters are one parameter per value: location=<id>&location=<id> and
-// wear=dirty&wear=worn. With no location the closet shows every location.
+// The location filter is one parameter per value: location=<id>&location=<id>. With no location
+// the closet shows every location. wear=dirty shows only the dirty items.
 // Each style filter is one parameter per value, with the field name: cut=straight&cut=wide_leg.
 // The fit status filter is the same: fitStatus=snug&fitStatus=fits. With no fit status filter
 // the closet hides the outgrown items (too small, too big). outgrown=1 shows them.
@@ -39,7 +39,7 @@ import {
 	type Item,
 	type Status
 } from '../shared/types';
-import { WEAR_LABELS, WEAR_STATES, type Wear } from '../shared/wear';
+import { findWear } from '../shared/wear';
 import type { Location } from '../shared/locations';
 
 export interface ClosetState {
@@ -67,8 +67,8 @@ export interface ClosetState {
 	outgrown: boolean;
 	/** Location ids to match (any of them), in URL order. Empty: every location. */
 	location: string[];
-	/** Wear states to match (any of them), in list order. Empty: every state. */
-	wear: Wear[];
+	/** True shows only the dirty items. The URL has wear=dirty. */
+	dirty: boolean;
 	/** True shows only items with no photo. The URL has photo=none. */
 	noPhoto: boolean;
 	/** Search text. Matches the fields that ItemService.search matches. */
@@ -154,7 +154,7 @@ export function parseClosetState(params: URLSearchParams): ClosetState {
 		fitStatus: readFitStatus(params.getAll('fitStatus').flatMap((value) => value.split(','))),
 		outgrown: params.get('outgrown') === '1',
 		location: readLocations(params.getAll('location')),
-		wear: readWear(params.getAll('wear').flatMap((value) => value.split(','))),
+		dirty: readDirty(params.getAll('wear').flatMap((value) => value.split(','))),
 		noPhoto: params.get('photo') === 'none',
 		q: text(params, 'q', 200),
 		archived: params.get('archived') === '1'
@@ -170,10 +170,13 @@ function readLocations(values: readonly string[]): string[] {
 	return [...new Set(ids)].slice(0, MAX_LOCATIONS);
 }
 
-/** The known wear states of a list, once each, in list order. Unknown values drop. */
-function readWear(values: readonly string[]): Wear[] {
-	const found = new Set(values.map((value) => value.trim().toLowerCase()));
-	return WEAR_STATES.filter((wear) => found.has(wear));
+/**
+ * True when the `wear` values of a URL ask for the dirty items only. An old address still works:
+ * "worn" reads as dirty, "clean" alone is no filter, and clean with dirty is every item.
+ */
+function readDirty(values: readonly string[]): boolean {
+	const found = new Set(values.map(findWear));
+	return found.has('dirty') && !found.has('clean');
 }
 
 /** The known fit status values of a list, once each, in list order. */
@@ -206,7 +209,7 @@ export function closetUrl(state: Partial<ClosetState> = {}): string {
 	for (const value of readFitStatus(state.fitStatus ?? [])) params.append('fitStatus', value);
 	if (state.outgrown) params.set('outgrown', '1');
 	for (const id of readLocations(state.location ?? [])) params.append('location', id);
-	for (const wear of readWear(state.wear ?? [])) params.append('wear', wear);
+	if (state.dirty) params.set('wear', 'dirty');
 	if (state.noPhoto) params.set('photo', 'none');
 	if (state.q) params.set('q', state.q);
 	if (state.archived) params.set('archived', '1');
@@ -231,7 +234,7 @@ export function clearFilters(state: ClosetState): ClosetState {
 		fitStatus: [],
 		outgrown: false,
 		location: [],
-		wear: [],
+		dirty: false,
 		noPhoto: false,
 		q: null,
 		archived: false
@@ -255,7 +258,7 @@ export interface ActiveFilter {
 		| 'fitStatus'
 		| 'outgrown'
 		| 'location'
-		| 'wear'
+		| 'dirty'
 		| 'tag'
 		| 'status'
 		| 'noPhoto'
@@ -316,12 +319,7 @@ export function activeFilters(state: ClosetState, locations: LocationNames = [])
 			label: `Sizing: ${state.fitStatus.map((value) => FIT_STATUS_LABELS[value]).join(', ')}`,
 			without: { ...state, fitStatus: [] }
 		});
-	if (state.wear.length > 0)
-		out.push({
-			key: 'wear',
-			label: `Wear: ${state.wear.map((wear) => WEAR_LABELS[wear]).join(', ')}`,
-			without: { ...state, wear: [] }
-		});
+	if (state.dirty) out.push({ key: 'dirty', label: 'Dirty', without: { ...state, dirty: false } });
 	if (state.tag)
 		out.push({ key: 'tag', label: `Tag: ${state.tag}`, without: { ...state, tag: null } });
 	if (state.status)
@@ -339,9 +337,47 @@ export function activeFilters(state: ClosetState, locations: LocationNames = [])
 	return out;
 }
 
-/** The title of the closet screen. */
-export const closetTitle = (state: ClosetState) =>
-	state.category ? CATEGORY_LABELS[state.category] : 'Closet';
+/**
+ * The location that names the closet screen: the one filtered location of a user who has more
+ * than one. Null with no location filter, with more than one, with an unknown id, and for a user
+ * with one location, who keeps the plain "Closet".
+ */
+export function titleLocation<T extends Pick<Location, 'id' | 'name'>>(
+	state: Pick<ClosetState, 'location'>,
+	locations: readonly T[]
+): T | null {
+	if (state.location.length !== 1 || locations.length < 2) return null;
+	return locations.find((entry) => entry.id === state.location[0]) ?? null;
+}
+
+/**
+ * The title of the closet screen: the category, else the name of the one filtered location
+ * (titleLocation), else "Closet".
+ */
+export function closetTitle(state: ClosetState, locations: LocationNames = []): string {
+	if (state.category) return CATEGORY_LABELS[state.category];
+	return titleLocation(state, locations)?.name ?? 'Closet';
+}
+
+/** One step of the breadcrumb. The same shape as Crumb in shell/nav. */
+export interface ClosetCrumb {
+	label: string;
+	href?: string;
+}
+
+/**
+ * The breadcrumb of the closet screen. The closet of one location (titleLocation) starts with
+ * the name of the location, which links to that closet: "Cabin", or "Cabin > Tops". Else it is
+ * "Closet", or "Closet > Tops".
+ */
+export function closetCrumbs(state: ClosetState, locations: LocationNames = []): ClosetCrumb[] {
+	const place = titleLocation(state, locations);
+	const root = place
+		? { label: place.name, href: closetUrl({ location: [place.id] }) }
+		: { label: 'Closet', href: CLOSET_PATH };
+	if (!state.category) return [{ label: root.label }];
+	return [root, { label: CATEGORY_LABELS[state.category] }];
+}
 
 /** "1 item", "12 items". */
 export const itemCount = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
@@ -356,10 +392,10 @@ export function itemAndStyleCount(items: number, cards: number): string {
 }
 
 /**
- * The filters that the closet keeps behind "More filters": wear, sizing, style, tag and no photo.
+ * The filters that the closet keeps behind "More filters": sizing, style, tag, dirty and no photo.
  */
 export const MORE_FILTER_KEYS: readonly ActiveFilter['key'][] = [
-	'wear',
+	'dirty',
 	'fitStatus',
 	...LIST_FIELDS,
 	'tag',

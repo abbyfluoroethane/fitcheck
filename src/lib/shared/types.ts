@@ -29,7 +29,7 @@ import {
 	type FitSource,
 	type FitStatus
 } from './fit-status';
-import { WEAR_STATES, type Wear } from './wear';
+import { findWear, WEAR_STATES, type Wear } from './wear';
 import { locationIdSchema } from './locations';
 
 export const CATEGORIES = [
@@ -150,9 +150,9 @@ export interface Item {
 	 * group. Always set: an item is always in one location of its owner.
 	 */
 	locationId: string;
-	/** Clean, worn or dirty (src/lib/shared/wear.ts). Per variant. */
+	/** Clean or dirty (src/lib/shared/wear.ts). Per variant. */
 	wear: Wear;
-	/** Date as YYYY-MM-DD: the day the variant was last marked worn or dirty. Null: never. */
+	/** Date as YYYY-MM-DD: the day the variant was last marked dirty. Null: never. */
 	lastWornAt: string | null;
 	/** How many of the item: 1 or more. */
 	quantity: number;
@@ -350,12 +350,15 @@ const fitStatusFilter = z
 	});
 
 const WEAR_MESSAGE = `Choose one of: ${WEAR_STATES.join(', ')}`;
-/** A wear state. Case is ignored. */
-export const wearSchema = z
-	.string()
-	.trim()
-	.toLowerCase()
-	.pipe(z.enum(WEAR_STATES, { error: WEAR_MESSAGE }));
+/** A wear state. Case is ignored. "worn" is another word for dirty (findWear). */
+export const wearSchema = z.string().transform((value, ctx): Wear => {
+	const wear = findWear(value);
+	if (!wear) {
+		ctx.addIssue({ code: 'custom', message: WEAR_MESSAGE });
+		return z.NEVER;
+	}
+	return wear;
+});
 
 /** A tag name: trimmed, lowercase, 1 to 40 characters. */
 export const tagNameSchema = trimmed.toLowerCase().min(1).max(40);
@@ -393,7 +396,7 @@ export const itemCreateSchema = z.object({
 	 * service uses the default location (create) or the location of the base item (addVariant).
 	 */
 	locationId: locationIdSchema.optional(),
-	/** When absent: clean. Worn or dirty sets lastWornAt to today. */
+	/** When absent: clean. Dirty sets lastWornAt to today. */
 	wear: wearSchema.optional()
 });
 /** What a caller passes to ItemService.create. */
@@ -432,7 +435,7 @@ export const itemUpdateSchema = z.object({
 	tags: z.array(tagNameSchema).max(30).optional(),
 	/** Moves the variant. It must be a location of the owner that is not archived. */
 	locationId: locationIdSchema.optional(),
-	/** Worn or dirty sets lastWornAt to today. Clean keeps the date. */
+	/** Dirty sets lastWornAt to today. Clean keeps the date. */
 	wear: wearSchema.optional()
 });
 export type ItemUpdate = z.input<typeof itemUpdateSchema>;
@@ -478,7 +481,7 @@ export const MAX_SEARCH_LIMIT = 500;
  * - tag: exact tag name.
  * - locationId: one location id or a list. An item matches when it is in one of them. Absent:
  *   every location. The location name is not searched by `text`.
- * - wear: one wear state or a list. An item matches when its state is one of them.
+ * - wear: clean or dirty, or a list. An item matches when its state is one of them.
  * - includeArchived: when false (the default), archived items do not show.
  */
 export const itemFiltersSchema = z.object({
@@ -505,12 +508,12 @@ export const itemFiltersSchema = z.object({
 		.transform((value) =>
 			value === undefined ? undefined : Array.isArray(value) ? value : [value]
 		),
-	/** One wear state or a list. Always a list after parsing. */
+	/** One wear state or a list. Always a list after parsing, each state once. */
 	wear: z
-		.union([wearSchema, z.array(wearSchema).max(WEAR_STATES.length)])
+		.union([wearSchema, z.array(wearSchema).max(10)])
 		.optional()
 		.transform((value) =>
-			value === undefined ? undefined : Array.isArray(value) ? value : [value]
+			value === undefined ? undefined : Array.isArray(value) ? [...new Set(value)] : [value]
 		),
 	includeArchived: z.boolean().default(false),
 	limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(DEFAULT_SEARCH_LIMIT),

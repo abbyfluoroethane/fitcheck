@@ -7,6 +7,7 @@ import {
 	markedText,
 	movedText,
 	selectedText,
+	selectionOf,
 	toggleCard
 } from './select';
 
@@ -30,6 +31,11 @@ describe('selection', () => {
 	it('completes a card that is only part selected', () => {
 		const selection = toggleCard(new Set(['a']), ['a', 'b']);
 		expect([...selection].sort()).toEqual(['a', 'b']);
+	});
+
+	it('makes a selection of ids', () => {
+		expect([...selectionOf()]).toEqual([]);
+		expect([...selectionOf(['a', 'b', 'a'])]).toEqual(['a', 'b']);
 	});
 
 	it('does not change the set it gets', () => {
@@ -70,6 +76,14 @@ describe('bulkFromForm', () => {
 				])
 			)
 		).toEqual({ ids: ['a'], patch: { wear: 'dirty' } });
+		expect(
+			bulkFromForm(
+				form([
+					['id', 'a'],
+					['wear', 'clean']
+				])
+			)
+		).toEqual({ ids: ['a'], patch: { wear: 'clean' } });
 	});
 
 	it('refuses a form with no item or no change', () => {
@@ -81,7 +95,7 @@ describe('bulkFromForm', () => {
 					['wear', 'muddy']
 				])
 			)
-		).toEqual({ error: 'Choose a location or a wear state' });
+		).toEqual({ error: 'Choose a location, or clean or dirty' });
 	});
 });
 
@@ -98,8 +112,8 @@ describe('toasts', () => {
 describe('actionUrl', () => {
 	it('keeps the closet state in the form address', () => {
 		expect(actionUrl(new URLSearchParams(''), 'bulk')).toBe('?/bulk');
-		expect(actionUrl(new URLSearchParams('location=a&wear=dirty'), 'laundry')).toBe(
-			'?location=a&wear=dirty&/laundry'
+		expect(actionUrl(new URLSearchParams('location=a&wear=dirty'), 'bulk')).toBe(
+			'?location=a&wear=dirty&/bulk'
 		);
 	});
 });

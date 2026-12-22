@@ -7,8 +7,9 @@
 // - A location input is an id or a name, ignoring case (findLocation). An unknown one gets an
 //   error that lists the location names.
 // - search_items and contact_sheet with no location look at the current location of the
-//   profile, and say so in the first line. With no wear filter, they leave out dirty items and
-//   say how many. With ids, contact_sheet shows every id and names the dirty cells.
+//   profile, and say so in the first line.
+// - Claude sees every item, clean or dirty. Each item says its wear, and contact_sheet names the
+//   dirty cells. The descriptions tell Claude to keep dirty items out of an outfit.
 // - get_item and contact_sheet return photos as image content (base64 JPEG, mimeType
 //   image/jpeg), never as a URL. Claude can look at image content. It cannot open our URLs.
 // - Tool outputs use snake_case field names. mappers.ts does all the name mapping.
@@ -17,7 +18,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { findLocation, locationNamesText, type Location } from '../../shared/locations';
 import { STATUS_LABELS, STATUSES, type ItemFilters } from '../../shared/types';
-import { WEAR_STATES, type Wear } from '../../shared/wear';
+import { findWear } from '../../shared/wear';
 import { NotFoundError, ValidationError } from '../errors';
 import { CONTACT_SHEET_MAX_ITEMS } from '../photos';
 import type { Services } from '../services';
@@ -57,7 +58,8 @@ import {
 	listLocationsShape,
 	moveItemsShape,
 	renameLocationShape,
-	setWearShape
+	setWearShape,
+	type WearInput
 } from './schemas';
 
 const text = (value: string) => ({ type: 'text' as const, text: value });
@@ -74,11 +76,6 @@ const errorResult = (message: string): CallToolResult => ({
 
 /** A bad tool input that the zod check cannot see, such as an unknown location name. */
 class InputError extends Error {}
-
-/** The wear states that a search with no wear filter shows: all but dirty. */
-const READY_WEAR: Wear[] = WEAR_STATES.filter((wear) => wear !== 'dirty');
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /**
  * Runs a handler and turns service errors into tool errors. NotFoundError and ValidationError
@@ -126,15 +123,14 @@ export function registerTools(server: McpServer, services: Services): void {
 
 	/**
 	 * The location and wear filters of search_items and contact_sheet, with the lines that the
-	 * result begins with. `hidesDirty` is true when the search leaves out dirty items.
+	 * result begins with. With no wear filter, the search shows clean and dirty items.
 	 */
 	const scope = async (input: {
 		location?: string | string[];
-		wear?: Wear | Wear[];
+		wear?: WearInput | WearInput[];
 	}): Promise<{
 		filters: Pick<ItemFilters, 'locationId' | 'wear'>;
 		notes: string[];
-		hidesDirty: boolean;
 	}> => {
 		const notes: string[] = [];
 		const filters: Pick<ItemFilters, 'locationId' | 'wear'> = {};
@@ -154,17 +150,8 @@ export function registerTools(server: McpServer, services: Services): void {
 			const all = wanted.some((value) => value.trim().toLowerCase() === ALL_LOCATIONS);
 			if (!all) filters.locationId = [...new Set(wanted.map((value) => pick(list, value).id))];
 		}
-		const hidesDirty = input.wear === undefined;
-		filters.wear = input.wear === undefined ? READY_WEAR : [input.wear].flat();
-		return { filters, notes, hidesDirty };
-	};
-
-	/** The line that says how many dirty items a search left out, or none. */
-	const dirtyNote = async (filters: ItemFilters): Promise<string[]> => {
-		const dirty = await items.count({ ...filters, wear: ['dirty'] });
-		return dirty === 0
-			? []
-			: [`Left out ${plural(dirty, 'dirty item')}. Pass wear: "dirty" to see them.`];
+		if (input.wear !== undefined) filters.wear = [input.wear].flat();
+		return { filters, notes };
 	};
 
 	server.registerTool(
@@ -174,7 +161,7 @@ export function registerTools(server: McpServer, services: Services): void {
 			description:
 				'Find clothes in the wardrobe by text, category, section, color, size, tag, status, style field (fit, cut, length and the rest), fit_status, location or wear. ' +
 				'With no location, it searches the current location of the profile (the first line says so), or everywhere when none is current. Pass location: "all" to search everywhere. ' +
-				'A dirty item is not ready to wear: with no wear filter, dirty items are left out and a line says how many. ' +
+				'Each variant says its wear: clean or dirty. Do not put a dirty item in an outfit unless the user asks. ' +
 				'A style filter takes one value or a list, and matches any of them. ' +
 				'fit is the cut of the garment (a store\'s "relaxed fit"). fit_status, shown as "Sizing", is how a variant fits the user now. Use fit_status "wearable" for what the user can wear today, and "outgrown" for what no longer fits. ' +
 				'All filters combine with AND. Results come as groups: one base item (name, brand, model, ' +
@@ -187,11 +174,10 @@ export function registerTools(server: McpServer, services: Services): void {
 		},
 		(input) =>
 			guard('search_items', async () => {
-				const { filters, notes, hidesDirty } = await scope(input);
+				const { filters, notes } = await scope(input);
 				const base = { ...toFilters(input), ...filters };
 				const groups = await items.searchGroups({ ...base, limit: input.limit });
 				const total = await items.countGroups(base);
-				if (hidesDirty) notes.push(...(await dirtyNote(base)));
 				const known = await names();
 				const body = json({
 					total_groups: total,
@@ -231,8 +217,8 @@ export function registerTools(server: McpServer, services: Services): void {
 				`Get one grid image of the photos of up to ${CONTACT_SHEET_MAX_ITEMS} items, and a text list that maps each cell number to an item name and id. ` +
 				'This is the cheap way to see many items at once, for example to compare or to pick an outfit. ' +
 				'Give ids (for example from search_items), or the same filters as search_items. ' +
-				`With filters, the sheet shows the first ${CONTACT_SHEET_MAX_ITEMS} matches, with the same defaults as search_items: the current location, and no dirty items. ` +
-				'When you give ids, the filters do nothing, and the text names the dirty cells.',
+				`With filters, the sheet shows the first ${CONTACT_SHEET_MAX_ITEMS} matches, with the same default as search_items: the current location. ` +
+				'When you give ids, the filters do nothing. The text names the dirty cells: do not put those in an outfit unless the user asks.',
 			inputSchema: contactSheetShape,
 			annotations: { readOnlyHint: true }
 		},
@@ -254,7 +240,6 @@ export function registerTools(server: McpServer, services: Services): void {
 					const scoped = await scope(input);
 					lead = scoped.notes;
 					const base = { ...toFilters(input), ...scoped.filters };
-					if (scoped.hidesDirty) lead.push(...(await dirtyNote(base)));
 					found = await items.search({ ...base, limit: CONTACT_SHEET_MAX_ITEMS });
 					if (found.length === 0) {
 						return {
@@ -283,7 +268,7 @@ export function registerTools(server: McpServer, services: Services): void {
 				const dirty = sheet.cells
 					.filter((cell) => dirtyIds.has(cell.itemId))
 					.map((cell) => cell.position);
-				if (dirty.length > 0) notes.push(`Dirty, not ready to wear: ${dirty.join(', ')}.`);
+				if (dirty.length > 0) notes.push(`Dirty: ${dirty.join(', ')}.`);
 				const header = `Contact sheet: ${sheet.cells.length} items, ${sheet.columns} columns x ${sheet.rows} rows, numbered left to right, top to bottom.`;
 				return {
 					content: [jpeg(sheet.jpeg), text([...lead, header, ...lines, ...notes].join('\n'))]
@@ -616,15 +601,15 @@ export function registerTools(server: McpServer, services: Services): void {
 		{
 			title: 'Set wear',
 			description:
-				'Mark many items (variant ids) clean, worn (can be worn again) or dirty. Worn and dirty set last_worn_at to today. ' +
-				'If one id is unknown, nothing changes. Returns the count of items.',
+				'Mark many items (variant ids) clean or dirty. Call it with dirty when the user says they wore something. ' +
+				'Dirty sets last_worn_at to today. If one id is unknown, nothing changes. Returns the count of items.',
 			inputSchema: setWearShape,
 			annotations: { idempotentHint: true }
 		},
 		(input) =>
 			guard('set_wear', async () => {
 				const updated = await items.bulkUpdate(input.ids, { wear: input.wear });
-				return { content: [json({ updated, wear: input.wear })] };
+				return { content: [json({ updated, wear: findWear(input.wear) ?? input.wear })] };
 			})
 	);
 }

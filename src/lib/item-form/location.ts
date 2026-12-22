@@ -32,7 +32,7 @@ export function isWear(value: unknown): value is Wear {
 	return typeof value === 'string' && (WEAR_STATES as readonly string[]).includes(value);
 }
 
-/** "Last worn Mar 4, 2026", or null when the item was never marked worn. */
+/** "Last worn Mar 4, 2026", or null when the item was never marked dirty. */
 export function lastWornText(lastWornAt: string | null): string | null {
 	return lastWornAt ? `Last worn ${formatDate(lastWornAt.slice(0, 10))}` : null;
 }

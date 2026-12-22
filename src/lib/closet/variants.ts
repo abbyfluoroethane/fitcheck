@@ -3,7 +3,7 @@
 import { compareSizes, formatSize } from '../shared/sizes';
 import type { Location } from '../shared/locations';
 import type { Item } from '../shared/types';
-import { WEAR_SHORT_LABELS, type Wear } from '../shared/wear';
+import { WEAR_LABELS, type Wear } from '../shared/wear';
 
 export interface VariantCard {
 	/** The item that the card shows and links to: the first variant with a photo, else the first. */
@@ -44,17 +44,13 @@ export interface WearSummary {
 }
 
 /**
- * The wear badge of a card, or null when every variant is clean. Dirty wins over worn. When every
- * variant has the state, the label is the state ("Dirty"). Else it counts them ("2 dirty").
+ * The wear badge of a card, or null when every variant is clean. When every variant is dirty, the
+ * label is "Dirty". Else it counts them ("2 dirty").
  */
 export function wearSummary(variants: readonly Pick<Item, 'wear'>[]): WearSummary | null {
-	for (const wear of ['dirty', 'worn'] as const) {
-		const count = variants.filter((entry) => entry.wear === wear).length;
-		if (count === 0) continue;
-		const label = count === variants.length ? WEAR_SHORT_LABELS[wear] : `${count} ${wear}`;
-		return { wear, label };
-	}
-	return null;
+	const count = variants.filter((entry) => entry.wear === 'dirty').length;
+	if (count === 0) return null;
+	return { wear: 'dirty', label: count === variants.length ? WEAR_LABELS.dirty : `${count} dirty` };
 }
 
 /**
