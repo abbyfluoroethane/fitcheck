@@ -1,10 +1,13 @@
 <script lang="ts">
 	// The filter controls of the closet. On a wide screen (`row`) the main filters sit in one row:
-	// section, color, size and status, then "More filters" with the sizing, the style filters,
-	// the tag and "No photo", then "Clear all". In the drawer on a phone (`stack`) they stack, each with a
+	// location, section, color, size and status, then "More filters" with the wear, the sizing,
+	// the style filters, the tag and "No photo", then "Clear all". The location filter shows only
+	// when the user has more than one location. In the drawer on a phone (`stack`) they stack, each with a
 	// label, and the status is a segmented row. A control that is set stands out; one that is not
 	// stays quiet.
+	import MapPinIcon from '@lucide/svelte/icons/map-pin';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import type { Location } from '../../shared/locations';
 	import { colorLabel } from '../../shared/colors';
 	import { SIZE_SYSTEM_LABELS, isSizeSystem, sizeSystemsFor, sizeValues } from '../../shared/sizes';
 	import { STATUS_SHORT_LABELS } from '../../shared/status';
@@ -14,6 +17,7 @@
 		clearFilters,
 		closetUrl,
 		hasFilters,
+		locationFilterLabel,
 		moreFilterCount,
 		styleFilterFields,
 		type ClosetState
@@ -29,13 +33,16 @@
 	import * as ToggleGroup from '../ui/toggle-group';
 	import { showCloset } from './navigate';
 	import FitStatusFilter from './fit-status-filter.svelte';
+	import LocationFilter from './location-filter.svelte';
 	import StyleFilter from './style-filter.svelte';
+	import WearFilter from './wear-filter.svelte';
 
 	let {
 		closet,
 		sections,
 		colors,
 		tags,
+		locations,
 		layout = 'row',
 		class: className
 	}: {
@@ -43,6 +50,8 @@
 		sections: SectionCount[];
 		colors: string[];
 		tags: TagCount[];
+		/** The locations of the user, in order, with item counts. */
+		locations: Location[];
 		layout?: 'row' | 'stack';
 		class?: string;
 	} = $props();
@@ -50,6 +59,14 @@
 	const stack = $derived(layout === 'stack');
 	const id = (name: string) => `closet-${layout}-${name}`;
 	const showSection = $derived(closet.category !== null || closet.section !== null);
+	const showLocation = $derived(locations.length > 1 || closet.location.length > 0);
+	const locationText = $derived(
+		closet.location.length === 0
+			? 'All locations'
+			: closet.location.length === 1
+				? locationFilterLabel(closet.location, locations)
+				: `${closet.location.length} locations`
+	);
 
 	/** The options of a select, with the current value added when the list lacks it. */
 	function withCurrent(values: string[], current: string | null): string[] {
@@ -225,8 +242,51 @@
 	{/if}
 {/snippet}
 
-<!-- Sizing, the style filters, the tag and "No photo": in the drawer, and in "More filters". -->
+{#snippet locationField()}
+	{#if stack}
+		<Field.Field>
+			<Field.Label id={id('location')}>Location</Field.Label>
+			<LocationFilter {closet} {locations} id={id('location')} />
+		</Field.Field>
+	{:else}
+		<Popover.Root>
+			<Popover.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant="outline"
+						class={cn(
+							'h-9 max-w-48 text-sm',
+							closet.location.length > 0
+								? 'border-ring font-medium'
+								: 'font-normal text-muted-foreground'
+						)}
+					>
+						<MapPinIcon data-icon="inline-start" />
+						<span class="truncate">{locationText}</span>
+					</Button>
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content align="start" class="w-72 gap-3 p-4">
+				<Field.Field>
+					<Field.Label id={id('location')}>Location</Field.Label>
+					<LocationFilter {closet} {locations} id={id('location')} />
+					<Field.Description class="text-xs">
+						With none picked, every location shows.
+					</Field.Description>
+				</Field.Field>
+			</Popover.Content>
+		</Popover.Root>
+	{/if}
+{/snippet}
+
+<!-- Wear, sizing, the style filters, the tag and "No photo": in the drawer, and in "More filters". -->
 {#snippet moreFields()}
+	<Field.Field>
+		<Field.Label id={id('wear')}>Wear</Field.Label>
+		<WearFilter {closet} id={id('wear')} />
+	</Field.Field>
+
 	<Field.Field>
 		<Field.Label id={id('fit-status')}>Sizing</Field.Label>
 		<FitStatusFilter {closet} id={id('fit-status')} />
@@ -271,6 +331,7 @@
 
 {#if stack}
 	<div class={cn('grid gap-5', className)}>
+		{#if showLocation}{@render locationField()}{/if}
 		{#if showSection}{@render sectionField()}{/if}
 		{@render colorField()}
 		{@render sizeFields()}
@@ -279,6 +340,7 @@
 	</div>
 {:else}
 	<div class={cn('flex flex-wrap items-center gap-2', className)}>
+		{#if showLocation}{@render locationField()}{/if}
 		{#if showSection}{@render sectionField()}{/if}
 		{@render colorField()}
 		{@render sizeFields()}

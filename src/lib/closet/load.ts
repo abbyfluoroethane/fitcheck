@@ -2,6 +2,7 @@
 // SvelteKit event.
 
 import type { Services } from '../server/services';
+import type { Location } from '../shared/locations';
 import type { Category, CategorySections, Item, TagCount } from '../shared/types';
 import {
 	fitStatusFilter,
@@ -22,6 +23,13 @@ export interface ClosetData {
 	sections: CategorySections['sections'];
 	colors: string[];
 	tags: TagCount[];
+	/** The locations of the user that are not archived, in order, with item counts. */
+	locations: Location[];
+	/**
+	 * Count of the dirty items in the filtered location, for "Laundry done". 0 unless exactly one
+	 * location is filtered.
+	 */
+	dirtyCount: number;
 	items: Item[];
 	/** The items in groups, one group per category and section. */
 	groups: SectionGroup[];
@@ -37,7 +45,13 @@ export interface ClosetData {
 }
 
 export async function loadCloset(services: Services, url: URL): Promise<ClosetData> {
-	const state = parseClosetState(url.searchParams);
+	const parsed = parseClosetState(url.searchParams);
+	const locations = await services.locations.list();
+	// An id that is not a live location of the user drops, the same as any bad URL value.
+	const state = {
+		...parsed,
+		location: parsed.location.filter((id) => locations.some((entry) => entry.id === id))
+	};
 	const filters = {
 		text: state.q ?? undefined,
 		category: state.category ?? undefined,
@@ -49,6 +63,8 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		status: state.status ?? undefined,
 		...state.style,
 		fitStatus: fitStatusFilter(state),
+		locationId: state.location.length > 0 ? state.location : undefined,
+		wear: state.wear.length > 0 ? state.wear : undefined,
 		includeArchived: state.archived
 	};
 	const hidesOutgrown = state.fitStatus.length === 0 && !state.outgrown;
@@ -82,14 +98,20 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 				).then((list) => list.length)
 			: services.items.count({ ...filters, fitStatus: 'outgrown' })
 		: Promise.resolve(0);
-	const [categories, tags, colors, all, archivedItems, outgrownCount] = await Promise.all([
-		services.items.listSections(),
-		services.items.listTags(),
-		services.items.listColors(),
-		found,
-		archived,
-		outgrown
-	]);
+	const dirty =
+		state.location.length === 1
+			? services.items.count({ locationId: state.location[0], wear: 'dirty' })
+			: Promise.resolve(0);
+	const [categories, tags, colors, all, archivedItems, outgrownCount, dirtyCount] =
+		await Promise.all([
+			services.items.listSections(),
+			services.items.listTags(),
+			services.items.listColors(),
+			found,
+			archived,
+			outgrown,
+			dirty
+		]);
 	const items = all.slice(0, CLOSET_LIMIT);
 	const sections = categories.find((c) => c.category === state.category)?.sections ?? [];
 	const order: Partial<Record<Category, string[]>> = {};
@@ -100,6 +122,8 @@ export async function loadCloset(services: Services, url: URL): Promise<ClosetDa
 		sections,
 		colors,
 		tags,
+		locations,
+		dirtyCount,
 		items,
 		groups: groupBySection(items, order),
 		truncated: all.length > CLOSET_LIMIT,

@@ -3,6 +3,7 @@
 	// every filter. The closet updates as a filter changes. The footer clears all, or closes the
 	// drawer on the result.
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
+	import type { Location } from '../../shared/locations';
 	import type { SectionCount, TagCount } from '../../shared/types';
 	import {
 		activeFilterCount,
@@ -23,6 +24,7 @@
 		sections,
 		colors,
 		tags,
+		locations,
 		count: shown,
 		class: className
 	}: {
@@ -30,6 +32,7 @@
 		sections: SectionCount[];
 		colors: string[];
 		tags: TagCount[];
+		locations: Location[];
 		/** Count of the items that the closet shows now. */
 		count: number;
 		class?: string;
@@ -63,7 +66,7 @@
 			</Drawer.Description>
 		</Drawer.Header>
 		<div class="min-h-0 flex-1 overflow-y-auto px-4 pb-2">
-			<ClosetFilters {closet} {sections} {colors} {tags} layout="stack" />
+			<ClosetFilters {closet} {sections} {colors} {tags} {locations} layout="stack" />
 		</div>
 		<Drawer.Footer
 			class="flex-row items-center justify-between border-t pb-[max(env(safe-area-inset-bottom),1rem)]"
