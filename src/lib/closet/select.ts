@@ -1,14 +1,18 @@
-// Select mode of the closet: which items are selected, the form that the action bar posts, and the
-// toasts after a bulk change. A card stands for the variants that the closet shows, so a card
-// selects those variant ids, not the hidden variants of its group. Client and server.
+// Select mode of the closet and of the laundry screen: which items are selected, the form that
+// the action bar posts, and the toasts after a bulk change. A card stands for the variants that
+// the screen shows, so a card selects those variant ids, not the hidden variants of its group.
+// Client and server.
 
 import type { Location } from '../shared/locations';
 import { MAX_BULK_IDS, type BulkUpdate } from '../shared/types';
-import { WEAR_STATES, type Wear } from '../shared/wear';
+import { findWear, type Wear } from '../shared/wear';
 import { itemCount } from './filters';
 
 /** The selected item ids. A new set on each change, so a $state rune sees it. */
 export type Selection = ReadonlySet<string>;
+
+/** A selection of the given ids. With no ids: an empty selection. */
+export const selectionOf = (ids: readonly string[] = []): Set<string> => new Set(ids);
 
 /** True when every id of a card is selected. False for a card with no ids. */
 export function isSelected(selection: Selection, ids: readonly string[]): boolean {
@@ -57,9 +61,9 @@ export function bulkFromForm(data: FormData): BulkForm | { error: string } {
 	const locationId = data.get('locationId');
 	const wear = data.get('wear');
 	if (typeof locationId === 'string' && locationId) return { ids, patch: { locationId } };
-	const state = WEAR_STATES.find((value) => value === wear);
+	const state = typeof wear === 'string' ? findWear(wear) : undefined;
 	if (state) return { ids, patch: { wear: state } };
-	return { error: 'Choose a location or a wear state' };
+	return { error: 'Choose a location, or clean or dirty' };
 }
 
 /** The toast after a move: "Moved 3 items to Storage bin". */
@@ -67,7 +71,7 @@ export function movedText(count: number, location: Pick<Location, 'name'> | unde
 	return location ? `Moved ${itemCount(count)} to ${location.name}` : `Moved ${itemCount(count)}`;
 }
 
-/** The toast after a wear change: "Marked 3 items dirty". Laundry done uses it too. */
+/** The toast after a wear change: "Marked 3 items dirty". The laundry screen uses it too. */
 export const markedText = (count: number, wear: Wear) => `Marked ${itemCount(count)} ${wear}`;
 
 /**

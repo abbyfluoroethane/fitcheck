@@ -51,7 +51,6 @@ import {
 	type ProfileUpdate
 } from '../../shared/profile';
 import type { Location } from '../../shared/locations';
-import type { Wear } from '../../shared/wear';
 
 /** Location names by id. tools.ts makes it from LocationService.list. */
 export type LocationNames = ReadonlyMap<string, string>;
@@ -136,7 +135,8 @@ export interface ItemFieldsInput extends StyleInput {
 	notes?: string;
 	acquired_on?: string | null;
 	tags?: string[];
-	wear?: Wear;
+	/** clean, dirty or worn. The item service reads "worn" as dirty. */
+	wear?: string;
 }
 
 /** Maps the snake_case item fields to the camelCase service fields. Drops absent fields. */
@@ -209,7 +209,7 @@ export function toVariantCreate(input: ItemFieldsInput): VariantCreate {
 
 /**
  * The filters that search_items and contact_sheet take. toFilters leaves out location and wear:
- * tools.ts sets them, because their defaults come from the profile.
+ * tools.ts sets them, because the default location comes from the profile.
  */
 export interface FiltersInput {
 	text?: string;

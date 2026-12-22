@@ -53,9 +53,12 @@ const category = z.enum(CATEGORIES).describe('Category of the item');
 const status = z.enum(STATUSES).describe('How much the user likes or wears the item');
 const id = z.string().min(1).describe('Item id (ULID)');
 const color = z.enum(ALL_COLORS);
+/** The wear inputs: the two states, and "worn" as another word for dirty. The service maps it. */
+export const WEAR_INPUTS = [...WEAR_STATES, 'worn'] as const;
+export type WearInput = (typeof WEAR_INPUTS)[number];
 const wear = z
-	.enum(WEAR_STATES)
-	.describe('clean, worn (can be worn again) or dirty (not ready to wear)');
+	.enum(WEAR_INPUTS)
+	.describe('clean or dirty (the user wore it). "worn" is another word for dirty');
 /** A location input: an id or a name, ignoring case. */
 const location = z
 	.string()
@@ -136,9 +139,9 @@ export const filterShape = {
 				'When absent: the current location of the profile, or every location when none is current'
 		),
 	wear: z
-		.union([wear, z.array(wear).min(1).max(WEAR_STATES.length)])
+		.union([wear, z.array(wear).min(1).max(WEAR_INPUTS.length)])
 		.optional()
-		.describe('clean, worn or dirty, or a list. When absent, dirty items are left out'),
+		.describe('clean or dirty. When absent: both'),
 	include_archived: z.boolean().default(false).describe('Also show archived items')
 };
 
@@ -235,9 +238,7 @@ const variantFields = {
 		.describe(
 			'Where the variant is: a location id or name, ignoring case. When absent on create: the default location'
 		),
-	wear: wear
-		.optional()
-		.describe('clean, worn or dirty. Worn and dirty set last_worn_at to today. Default clean')
+	wear: wear.optional().describe('clean or dirty. Dirty sets last_worn_at to today. Default clean')
 };
 
 /** The fields that all variants of a group share, with every style field but fit. */

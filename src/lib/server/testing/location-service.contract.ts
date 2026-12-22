@@ -221,27 +221,52 @@ export function describeLocationServiceContract(
 		});
 
 		describe('wear', () => {
-			it('starts clean, and worn or dirty sets the last worn date', async () => {
+			it('starts clean, dirty sets the last worn date and clean keeps it', async () => {
 				const item = await tee();
 				expect(item).toMatchObject({ wear: 'clean', lastWornAt: null });
-				const worn = await items.update(item.id, { wear: 'worn' });
-				expect(worn).toMatchObject({ wear: 'worn', lastWornAt: today() });
+				const cleanAgain = await items.update(item.id, { wear: 'clean' });
+				expect(cleanAgain).toMatchObject({ wear: 'clean', lastWornAt: null });
+				const dirty = await items.update(item.id, { wear: 'dirty' });
+				expect(dirty).toMatchObject({ wear: 'dirty', lastWornAt: today() });
 				const clean = await items.update(item.id, { wear: 'clean' });
 				expect(clean).toMatchObject({ wear: 'clean', lastWornAt: today() });
-				const dirty = await tee({ wear: 'Dirty' });
-				expect(dirty).toMatchObject({ wear: 'dirty', lastWornAt: today() });
+				const other = await tee({ wear: 'Dirty' });
+				expect(other).toMatchObject({ wear: 'dirty', lastWornAt: today() });
 				await expect(tee({ wear: 'muddy' })).rejects.toBeInstanceOf(ValidationError);
+			});
+
+			it('takes "worn" as another word for dirty in every write and in the filter', async () => {
+				const made = await tee({ wear: 'worn' });
+				expect(made).toMatchObject({ wear: 'dirty', lastWornAt: today() });
+				const item = await tee();
+				expect(await items.update(item.id, { wear: ' Worn ' })).toMatchObject({
+					wear: 'dirty',
+					lastWornAt: today()
+				});
+				const variant = await items.addVariant(item.id, { color: 'white', wear: 'worn' });
+				expect(variant.wear).toBe('dirty');
+				const bulk = await tee();
+				expect(await items.bulkUpdate([bulk.id], { wear: 'worn' })).toBe(1);
+				expect((await items.get(bulk.id))?.wear).toBe('dirty');
+				const all = [made.id, item.id, variant.id, bulk.id].sort();
+				expect(await ids({ wear: 'worn' })).toEqual(all);
+				expect(await ids({ wear: ['worn', 'dirty'] })).toEqual(all);
+				expect(await items.count({ wear: ['dirty'] })).toBe(4);
 			});
 
 			it('filters by wear and by location at the variant level', async () => {
 				const base = await tee({ color: 'black' });
 				const dirty = await items.addVariant(base.id, { color: 'white', wear: 'dirty' });
-				const worn = await tee({ name: 'Other', wear: 'worn' });
+				const other = await tee({ name: 'Other' });
 				expect(await ids({ wear: ['dirty'] })).toEqual([dirty.id]);
-				expect(await ids({ wear: ['clean', 'worn'] })).toEqual([base.id, worn.id].sort());
-				expect(await ids({ wear: 'worn' })).toEqual([worn.id]);
-				const groups = await items.searchGroups({ wear: ['clean'] });
-				expect(groups.map((group) => group.variants.map((item) => item.id))).toEqual([[base.id]]);
+				expect(await ids({ wear: 'clean' })).toEqual([base.id, other.id].sort());
+				expect(await ids({ wear: ['clean', 'dirty'] })).toEqual(
+					[base.id, dirty.id, other.id].sort()
+				);
+				expect(await items.count({ wear: ['dirty'] })).toBe(1);
+				const groups = await items.searchGroups({ wear: ['dirty'] });
+				expect(groups.map((group) => group.variants.map((item) => item.id))).toEqual([[dirty.id]]);
+				await expect(items.search({ wear: 'muddy' })).rejects.toBeInstanceOf(ValidationError);
 			});
 
 			it('marks the dirty items of one location clean, and leaves the rest', async () => {
@@ -249,16 +274,32 @@ export function describeLocationServiceContract(
 				const bin = await locations.create('Bin');
 				const a = await tee({ wear: 'dirty' });
 				const b = await tee({ wear: 'dirty', locationId: bin.id });
-				const c = await tee({ wear: 'worn' });
+				const c = await tee();
 				const d = await tee({ wear: 'dirty' });
 				await items.archive(d.id);
 				expect(await items.markClean(closet.id)).toBe(1);
-				expect((await items.get(a.id))?.wear).toBe('clean');
+				expect(await items.get(a.id)).toMatchObject({ wear: 'clean', lastWornAt: today() });
 				expect((await items.get(b.id))?.wear).toBe('dirty');
-				expect((await items.get(c.id))?.wear).toBe('worn');
+				expect(await items.get(c.id)).toMatchObject({ wear: 'clean', lastWornAt: null });
 				expect((await items.get(d.id))?.wear).toBe('dirty');
 				expect(await items.markClean(closet.id)).toBe(0);
 				await expect(items.markClean('nope')).rejects.toBeInstanceOf(NotFoundError);
+			});
+
+			it('with no location, marks every dirty item clean, but not an archived one', async () => {
+				const bin = await locations.create('Bin');
+				const a = await tee({ wear: 'dirty' });
+				const b = await tee({ wear: 'dirty', locationId: bin.id });
+				const c = await tee();
+				const d = await tee({ wear: 'dirty' });
+				await items.archive(d.id);
+				expect(await items.markClean()).toBe(2);
+				expect(await items.get(a.id)).toMatchObject({ wear: 'clean', lastWornAt: today() });
+				expect(await items.get(b.id)).toMatchObject({ wear: 'clean', lastWornAt: today() });
+				expect((await items.get(c.id))?.wear).toBe('clean');
+				expect((await items.get(d.id))?.wear).toBe('dirty');
+				expect(await items.count({ wear: ['dirty'] })).toBe(0);
+				expect(await items.markClean()).toBe(0);
 			});
 		});
 

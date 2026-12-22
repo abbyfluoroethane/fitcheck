@@ -37,7 +37,8 @@ src/
     shared/locations.ts       Location, name rules, findLocation  (client and server)
     shared/wear.ts            wear states and labels              (client and server)
     shell/nav.ts              PageMeta, addresses, sidebar data   (client and server)
-    closet/                   closet URL state and load logic
+    closet/                   closet URL state and load logic, select mode and its bulk action
+    laundry/                  load logic and the "Laundry done" action of the laundry screen
     item-form/                form parsing and form actions of quick add and the item screen
     profile/                  form parsing of the profile screen
     setup/                    wizard steps, origin check, form result (client and server)
@@ -74,6 +75,7 @@ src/
     (app)/+layout.*           the app shell, with the sidebar counts
     (app)/+page.*             overview
     (app)/closet/             closet: grid, filters, search
+    (app)/laundry/            laundry: every dirty item, "Laundry done"
     (app)/add/                quick add
     (app)/items/[id]/         item screen
     (app)/profile/            profile: current sizes, measurements and their history
@@ -112,7 +114,7 @@ Eleven tables: `user`, `item`, `photo`, `tag`, `item_tag`, `setting`, `mcp_grant
 - `item.fit` is the cut of the garment (fitted, regular, loose, oversized). `item.fit_status` is how the variant fits the user now (too small, snug, fits, loose, too big), with `fit_status_source`: `inferred` or `manual`. An inferred value comes from the size and the user's current size in the same system (`src/lib/shared/fit-status.ts`). The item service sets it on each write, and the profile service sets it again when a current size changes. A manual value always wins. Null clears it, and inference takes over again.
 - `profile` has one row per user who changed their profile: the unit to show lengths in. `measurement` holds each body measurement with its date, in cm, so the rows of a user are the history. `current_size` holds the size that fits now, one row per user and size system. The bra size is the current size of the `bra` system. All three are private to their owner, the same as items.
 - `location` holds the places where a user keeps clothes: a closet, a dresser, a storage bin, another home. Each user has their own list, with a display order (`sort_order`) and exactly one default (`is_default`), where new items go. A user always has one location that is not archived: the service makes `Closet` when a user has none. Names are unique per user among the locations that are not archived, ignoring case. A location is never deleted. To archive one, its items (archived items too) move to another location first, in the same transaction. The default cannot be archived.
-- `item.location_id` is where the variant is, `item.wear` is `clean`, `worn` or `dirty`, and `item.last_worn_at` is the day it was last marked worn or dirty. All three are per variant, not group fields. `location_id` is null only on items with no owner yet: the one-time backfill (`backfillLocations`, while the setting `locations_backfill_pending` exists) put every owned item in a `Closet`, and `adoptUnowned` places adopted items in the default location.
+- `item.location_id` is where the variant is, `item.wear` is `clean` or `dirty`, and `item.last_worn_at` is the day it was last marked dirty. Marking it clean keeps the date. An input of "worn" is another word for dirty (`findWear`). The 0013 migration turned each `worn` item into `dirty`. All three are per variant, not group fields. Claude sees clean and dirty items, and each one says its wear: the tool descriptions tell Claude to keep a dirty item out of an outfit. The laundry screen (`/laundry`) lists every dirty variant and marks them clean with `ItemService.markClean`. `location_id` is null only on items with no owner yet: the one-time backfill (`backfillLocations`, while the setting `locations_backfill_pending` exists) put every owned item in a `Closet`, and `adoptUnowned` places adopted items in the default location.
 - `profile.current_location_id` is the location where the user is now, or null for everywhere. Claude searches there first. The web closet does not filter by it.
 - `photo.cutout_path` is the PNG with the background removed, or null. The thumb and mcp copies come from the cutout when there is one. The original always stays.
 
@@ -139,7 +141,7 @@ These files are the contracts between the work packages. Read them before you wr
 | `src/lib/server/profile.ts`                           | `ProfileService`                                                                                                        |
 | `src/lib/server/locations.ts`                         | `LocationService`                                                                                                       |
 | `src/lib/shared/locations.ts`                         | `Location`, `locationNameSchema`, `findLocation`                                                                        |
-| `src/lib/shared/wear.ts`                              | Wear states, labels, `setsLastWorn`                                                                                     |
+| `src/lib/shared/wear.ts`                              | Wear states (clean, dirty), labels, `setsLastWorn`, `findWear`                                                          |
 | `src/lib/shared/fit-status.ts`                        | Fit status values, `inferFitStatus`, `resolveFitStatus`, the filter shortcuts                                           |
 | `src/lib/shared/profile.ts`                           | `Profile`, `Measurement`, `profileUpdateSchema`, units                                                                  |
 | `src/lib/server/auth.ts`                              | `getSessionUser`, `beginLogin`, `completeLogin`, `logout`, `isPublicPath`, `decideLoginAccess`                          |
@@ -193,7 +195,7 @@ A builder does not change a contract in silence. If a change is necessary, make 
 - Reads: `load` in `+page.server.ts`. Filters are URL query parameters.
 - Writes: form actions in `+page.server.ts`, with `use:enhance`. The app needs JavaScript, because the sidebar and many controls do.
 - `+server.ts` routes are only for things that are not pages: photo files, auth redirects, `/mcp`, metadata, `/healthz`.
-- The closet URL is `/closet?category=<category>&section=<text>&color=<text>&tag=<name>&status=<status>&fitStatus=<value>&outgrown=1&location=<id>&wear=<state>&q=<text>&archived=1`. Each parameter is optional. `location` and `wear` can repeat. With no category, the closet shows all categories. With no `location`, it shows every location. It does not start on the current location. With no `fitStatus`, the closet hides the outgrown items (too small, too big). `outgrown=1` shows them. Items with no fit status always show.
+- The closet URL is `/closet?category=<category>&section=<text>&color=<text>&tag=<name>&status=<status>&fitStatus=<value>&outgrown=1&location=<id>&wear=dirty&q=<text>&archived=1`. Each parameter is optional. `location` can repeat. `wear=dirty` shows only the dirty items. An old address with `wear=worn` reads as dirty, and `wear=clean` is no filter. With no category, the closet shows all categories. With no `location`, it shows every location. It does not start on the current location. With exactly one `location`, for a user who has more than one, the title of the screen is the name of that location (`closetTitle`, `closetCrumbs`). With no `fitStatus`, the closet hides the outgrown items (too small, too big). `outgrown=1` shows them. Items with no fit status always show.
 - Links are plain `href` values from the URL helpers (`closetUrl`, `itemUrl`, `addUrl`). The app has no base path.
 - The photo URL is `photoUrl(photoId, variant)`: `/photos/<photoId>/<original|thumb|mcp>`.
 

@@ -13,8 +13,9 @@ export const SERVER_INSTRUCTIONS =
 	'fitcheck is the catalog of the clothes that the signed-in user owns. Use search_items or list_sections to find items. ' +
 	'Items come in groups: a base item (name, brand, model) with variants that differ in color, size and status. ' +
 	'Use get_item to see one item with its photo. Use contact_sheet to see many items in one image. ' +
-	'Each variant is in one location and is clean, worn or dirty. search_items looks at the current location ' +
-	'of the profile and leaves out dirty items, unless you ask for them. list_locations lists the locations.';
+	'Each variant is in one location. search_items looks at the current location of the profile, unless you ask for another. ' +
+	'list_locations lists the locations. Every item says its wear: clean or dirty. Do not put a dirty item in an outfit ' +
+	'unless the user asks. When the user says they wore something, call set_wear with dirty.';
 
 /** Makes an MCP server with all tools registered. */
 export function createMcpServer(services: Services): McpServer {
