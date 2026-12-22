@@ -11,6 +11,12 @@
 // current size in the same system (src/lib/shared/fit-status.ts). The service sets it on each
 // write. When a current size changes, the profile service calls reinferFitStatus.
 //
+// Locations and wear: each variant is in one location of its owner (locationId) and has a wear
+// state. A write that names no location puts a new item in the default location
+// (ensureDefaultLocation in locations.ts), and a new variant in the location of its base. Marking
+// an item worn or dirty sets lastWornAt to today. Clean keeps the date. The location service
+// moves items only through moveAllItems here, so this file stays the one writer of item.
+//
 // Work package A implements createItemService. The interface is frozen: a change to it needs a
 // note in the builder's report.
 
@@ -35,11 +41,16 @@ import {
 	type ItemFilters,
 	type ItemFiltersParsed,
 	type ItemUpdate,
+	type BulkUpdate,
+	bulkUpdateSchema,
+	MAX_BULK_IDS,
 	type Photo,
 	type TagCount,
 	type FieldValues
 } from '../shared/types';
 import { schema, type Db } from './db';
+import { activeLocationOrThrow, ensureDefaultLocation, loadLocation } from './locations';
+import { setsLastWorn, type Wear } from '../shared/wear';
 import { NotFoundError, ValidationError } from './errors';
 import { parseOrThrow, sizeOrThrow, stylesOrThrow } from './validate';
 import { compareSizes, sizeFilterValues, type SizeSystem } from '../shared/sizes';
@@ -80,16 +91,19 @@ export interface ItemService {
 
 	/**
 	 * Makes an item. Sets id (ULID), createdAt and updatedAt. Stores the section in its default
-	 * spelling when one matches (canonicalSection).
-	 * Throws ValidationError when the input is not valid.
+	 * spelling when one matches (canonicalSection). Puts the item in `locationId`, else in the
+	 * default location (made when the owner has none). Wear starts clean unless given.
+	 * Throws ValidationError when the input is not valid, or the location is not the owner's or
+	 * is archived.
 	 */
 	create(input: ItemCreate): Promise<ItemDetail>;
 
 	/**
 	 * Changes the given fields of an item and sets updatedAt. A field that is absent does not
-	 * change. `tags`, when present, replaces the full tag list.
+	 * change. `tags`, when present, replaces the full tag list. `locationId` moves only this
+	 * variant. `wear` worn or dirty sets lastWornAt to today, clean keeps it.
 	 * Throws NotFoundError when the id is unknown. Throws ValidationError when the input is not
-	 * valid.
+	 * valid, or the location is not the owner's or is archived.
 	 */
 	update(id: string, patch: ItemUpdate): Promise<ItemDetail>;
 
@@ -143,7 +157,8 @@ export interface ItemService {
 	countGroups(filters?: ItemFilters): Promise<number>;
 
 	/**
-	 * Makes a new variant in the group of `baseId`. The group fields come from the base item.
+	 * Makes a new variant in the group of `baseId`. The group fields come from the base item. The
+	 * location comes from `locationId`, else from the base item, not the default.
 	 * Throws NotFoundError when `baseId` is unknown. Throws ValidationError when the input is
 	 * not valid.
 	 */
@@ -162,6 +177,21 @@ export interface ItemService {
 	 * Nothing changes when the item is alone. Throws NotFoundError when the id is unknown.
 	 */
 	leaveGroup(id: string): Promise<ItemDetail>;
+
+	/**
+	 * Sets the location, the wear state or both on many items at once, in one transaction. Each id
+	 * must be an item of the owner (archived ones too), or nothing changes. Worn or dirty sets
+	 * lastWornAt to today. Gives the count of items, each id one time. An empty list gives 0.
+	 * Throws NotFoundError for the first unknown id. Throws ValidationError when the patch names
+	 * no field, or a location that is unknown or archived.
+	 */
+	bulkUpdate(ids: readonly string[], patch: BulkUpdate): Promise<number>;
+
+	/**
+	 * Laundry done: marks every dirty item of one location clean. Archived items stay as they are.
+	 * Gives the count of items that changed. Throws NotFoundError when the location is unknown.
+	 */
+	markClean(locationId: string): Promise<number>;
 }
 
 /**
@@ -177,6 +207,8 @@ export function adoptUnowned(db: Db, ownerId: string): number {
 			.set({ ownerId })
 			.where(eq(schema.item.ownerId, ''))
 			.run().changes;
+		// Items with no owner have no location yet (backfillLocations skips them).
+		if (moved > 0) placeHomeless(tx, ownerId);
 		const unownedTags = tx.select().from(schema.tag).where(eq(schema.tag.ownerId, '')).all();
 		for (const row of unownedTags) {
 			const same = tx
@@ -197,6 +229,61 @@ export function adoptUnowned(db: Db, ownerId: string): number {
 		}
 		return moved;
 	});
+}
+
+/**
+ * Puts the items of the owner that have no location in the owner's default location. Gives the
+ * count. adoptUnowned calls it. Reads also treat a missing location as the default (hydrate).
+ */
+export function placeHomeless(conn: Conn, ownerId: string): number {
+	const homeless = conn
+		.select({ id: item.id })
+		.from(item)
+		.where(and(eq(item.ownerId, ownerId), isNull(item.locationId)))
+		.get();
+	if (!homeless) return 0;
+	const home = ensureDefaultLocation(conn, ownerId);
+	return conn
+		.update(item)
+		.set({ locationId: home.id })
+		.where(and(eq(item.ownerId, ownerId), isNull(item.locationId)))
+		.run().changes;
+}
+
+/**
+ * Moves every item of the owner in location `fromId`, archived items too, to `toId`, and sets
+ * their updatedAt. Gives the count. The location service calls it in the transaction that
+ * archives `fromId`. It does not check the locations: the caller does.
+ */
+export function moveAllItems(conn: Conn, ownerId: string, fromId: string, toId: string): number {
+	return conn
+		.update(item)
+		.set({ locationId: toId, updatedAt: new Date().toISOString() })
+		.where(and(eq(item.ownerId, ownerId), eq(item.locationId, fromId)))
+		.run().changes;
+}
+
+/** The count of items of the owner in each location id. Archived items do not count. */
+export function countItemsByLocation(conn: Conn, ownerId: string): Map<string, number> {
+	const rows = conn
+		.select({ locationId: item.locationId, count: sql<number>`count(*)` })
+		.from(item)
+		.where(and(eq(item.ownerId, ownerId), isNull(item.archivedAt)))
+		.groupBy(item.locationId)
+		.all();
+	const out = new Map<string, number>();
+	for (const row of rows) if (row.locationId) out.set(row.locationId, row.count);
+	return out;
+}
+
+/** Today as YYYY-MM-DD, in UTC. */
+// The local date (YYYY-MM-DD), in the time zone of the server (TZ) or the browser.
+const today = () => new Date().toLocaleDateString('en-CA');
+
+/** The wear fields to store when a write sets `wear`. Clean keeps the last worn date. */
+function wearChanges(wear: Wear | undefined): { wear?: Wear; lastWornAt?: string } {
+	if (wear === undefined) return {};
+	return setsLastWorn(wear) ? { wear, lastWornAt: today() } : { wear };
 }
 
 /** The different values, A to Z. Values that differ only in case show one time, the first in sort. */
@@ -286,6 +373,14 @@ function filterConditions(ownerId: string, filters: ItemFiltersParsed): SQL[] {
 			return option.value;
 		});
 		conditions.push(inArray(item[field], keys));
+	}
+	if (filters.locationId) {
+		conditions.push(
+			filters.locationId.length > 0 ? inArray(item.locationId, filters.locationId) : sql`0`
+		);
+	}
+	if (filters.wear) {
+		conditions.push(filters.wear.length > 0 ? inArray(item.wear, filters.wear) : sql`0`);
 	}
 	if (filters.fitStatus) {
 		const { statuses, unknown } = filters.fitStatus;
@@ -382,8 +477,21 @@ function comparePhotos(a: Photo, b: Photo): number {
 	);
 }
 
-/** Loads tags and photos of the given rows in a fixed number of queries per chunk. */
+/**
+ * Loads tags and photos of the given rows in a fixed number of queries per chunk. A row with no
+ * location (from before the backfill) shows in the default location of its owner.
+ */
 function hydrate(conn: Conn, rows: ItemRow[]): ItemDetail[] {
+	const homes = new Map<string, string>();
+	const locationOf = (row: ItemRow): string => {
+		if (row.locationId) return row.locationId;
+		let home = homes.get(row.ownerId);
+		if (!home) {
+			home = ensureDefaultLocation(conn, row.ownerId).id;
+			homes.set(row.ownerId, home);
+		}
+		return home;
+	};
 	const tagsByItem = new Map<string, string[]>();
 	const photosByItem = new Map<string, Photo[]>();
 	for (const part of chunks(rows.map((row) => row.id))) {
@@ -409,6 +517,7 @@ function hydrate(conn: Conn, rows: ItemRow[]): ItemDetail[] {
 		const photos = (photosByItem.get(row.id) ?? []).sort(comparePhotos);
 		return {
 			...row,
+			locationId: locationOf(row),
 			tags: (tagsByItem.get(row.id) ?? []).sort((a, b) => a.localeCompare(b)),
 			primaryPhotoId: photos.find((entry) => entry.isPrimary)?.id ?? null,
 			photos,
@@ -643,6 +752,9 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 			const styled = stylesOrThrow(data.category, data.section, splitStyles(data).styles);
 			return db.transaction((tx) => {
 				const fitted = resolveFitStatus(data.fitStatus, sized, loadCurrentSizes(tx, ownerId));
+				const home = data.locationId
+					? activeLocationOrThrow(tx, ownerId, data.locationId)
+					: ensureDefaultLocation(tx, ownerId);
 				const id = newId();
 				const stamp = nextTime();
 				tx.insert(item)
@@ -650,6 +762,8 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						id,
 						ownerId,
 						groupId: id,
+						locationId: home.id,
+						...wearChanges(data.wear),
 						category: data.category,
 						section: canonicalSection(data.category, data.section),
 						name: data.name,
@@ -680,12 +794,16 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 			return db.transaction((tx) => {
 				const row = loadRow(tx, id);
 				if (!row) throw new NotFoundError('item', id);
-				const { tags, sizeSystem, size, sizeWidth, fitStatus, ...others } = data;
+				const { tags, sizeSystem, size, sizeWidth, fitStatus, locationId, wear, ...others } = data;
 				const { styles, rest: fields } = splitStyles(others);
 				const changes: Partial<typeof item.$inferInsert> = {};
 				for (const [key, value] of Object.entries(fields)) {
 					if (value !== undefined) Object.assign(changes, { [key]: value });
 				}
+				if (locationId !== undefined) {
+					changes.locationId = activeLocationOrThrow(tx, ownerId, locationId).id;
+				}
+				Object.assign(changes, wearChanges(wear));
 				Object.assign(
 					changes,
 					sizeOrThrow(
@@ -860,6 +978,9 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 					fitNotes: data.fitNotes
 				});
 				const fitted = resolveFitStatus(data.fitStatus, sized, loadCurrentSizes(tx, ownerId));
+				const home = data.locationId
+					? activeLocationOrThrow(tx, ownerId, data.locationId).id
+					: (base.locationId ?? ensureDefaultLocation(tx, ownerId).id);
 				const id = newId();
 				const stamp = nextTime();
 				tx.insert(item)
@@ -867,6 +988,8 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 						id,
 						ownerId,
 						groupId: base.groupId,
+						locationId: home,
+						...wearChanges(data.wear),
 						...groupFieldsOf(base),
 						...sharedStylesOf(base),
 						color: data.color,
@@ -926,6 +1049,65 @@ export function createItemService(db: Db, ownerId: string): ItemService {
 					.where(eq(item.id, id))
 					.run();
 				return detailOf(tx, id);
+			});
+		},
+
+		bulkUpdate(ids, patch) {
+			const data = parseOrThrow(bulkUpdateSchema, patch);
+			const unique = [...new Set(ids)];
+			if (unique.length > MAX_BULK_IDS) {
+				throw new ValidationError([
+					{ path: 'ids', message: `Give at most ${MAX_BULK_IDS} items at once.` }
+				]);
+			}
+			return db.transaction((tx) => {
+				const found = new Set<string>();
+				for (const part of chunks(unique)) {
+					for (const row of tx
+						.select({ id: item.id })
+						.from(item)
+						.where(and(mine, inArray(item.id, part)))
+						.all()) {
+						found.add(row.id);
+					}
+				}
+				const missing = unique.find((id) => !found.has(id));
+				if (missing !== undefined) throw new NotFoundError('item', missing);
+				const changes: Partial<typeof item.$inferInsert> = {
+					...wearChanges(data.wear),
+					updatedAt: nextTime()
+				};
+				if (data.locationId !== undefined) {
+					changes.locationId = activeLocationOrThrow(tx, ownerId, data.locationId).id;
+				}
+				if (unique.length === 0) return 0;
+				for (const part of chunks(unique)) {
+					tx.update(item)
+						.set(changes)
+						.where(and(mine, inArray(item.id, part)))
+						.run();
+				}
+				return unique.length;
+			});
+		},
+
+		markClean(locationId) {
+			return db.transaction((tx) => {
+				if (!loadLocation(tx, ownerId, locationId)) {
+					throw new NotFoundError('location', locationId);
+				}
+				return tx
+					.update(item)
+					.set({ wear: 'clean', updatedAt: nextTime() })
+					.where(
+						and(
+							mine,
+							eq(item.locationId, locationId),
+							eq(item.wear, 'dirty'),
+							isNull(item.archivedAt)
+						)
+					)
+					.run().changes;
 			});
 		}
 	};

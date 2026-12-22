@@ -3,9 +3,11 @@ import { NotFoundError } from '../errors';
 import { TINY_JPEG, createFakeServices } from './fakes';
 import { describeItemServiceContract } from './item-service.contract';
 import { describeProfileServiceContract } from './profile-service.contract';
+import { describeLocationServiceContract } from './location-service.contract';
 
 describeItemServiceContract('fake', () => createFakeServices().items);
 describeProfileServiceContract('fake', () => createFakeServices());
+describeLocationServiceContract('fake', () => createFakeServices());
 
 describe('fake photo service', () => {
 	it('keeps exactly one primary photo per item', async () => {

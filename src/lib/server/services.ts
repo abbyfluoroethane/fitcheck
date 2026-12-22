@@ -5,12 +5,14 @@
 import { getDb } from './db';
 import { getBaseEnv } from './env';
 import { createItemService, type ItemService } from './items';
+import { createLocationService, type LocationService } from './locations';
 import { createPhotoService, rebuildStalePhotos, type PhotoService } from './photos';
 import { createProfileService, type ProfileService } from './profile';
 import { createRembgRemover, type BackgroundRemover } from './photos/background';
 
 export interface Services {
 	items: ItemService;
+	locations: LocationService;
 	photos: PhotoService;
 	profile: ProfileService;
 }
@@ -61,6 +63,7 @@ export function getServices(ownerId: string): Services {
 	startStudioRebuild();
 	return {
 		items: createItemService(db, ownerId),
+		locations: createLocationService(db, ownerId),
 		photos: createPhotoService(db, getBaseEnv().photosDir, ownerId, {
 			backgroundRemover: backgroundRemover()
 		}),

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { CATEGORIES, type Category } from '../../shared/types';
 import type { ItemService } from '../items';
+import type { LocationService } from '../locations';
 import { ParseError, parseWardrobeMarkdown } from './parse';
 import { importRows } from './run';
 
@@ -45,12 +46,14 @@ export function parseCliArgs(argv: readonly string[]): CliArgs {
 
 /**
  * Runs the import and gives the exit code: 0 for success, 1 when a row fails or a run error
- * happens, 2 for a bad argument. `getItems` runs only after the arguments are good.
+ * happens, 2 for a bad argument. `getItems` and `getLocations` run only after the arguments are
+ * good. Without `getLocations`, every item goes to the default location.
  */
 export async function runCli(
 	argv: readonly string[],
 	io: CliIo,
-	getItems: () => ItemService
+	getItems: () => ItemService,
+	getLocations?: () => LocationService
 ): Promise<number> {
 	let args: CliArgs;
 	let text: string;
@@ -69,7 +72,10 @@ export async function runCli(
 
 	try {
 		const parsed = parseWardrobeMarkdown(text);
-		const summary = await importRows(getItems(), parsed.rows, args);
+		const summary = await importRows(getItems(), parsed.rows, {
+			...args,
+			locations: getLocations?.()
+		});
 		const warnings = [...parsed.warnings, ...summary.warnings];
 
 		const verb = args.dryRun ? 'would add' : 'added';

@@ -3,19 +3,24 @@
 	// The first tab stop is a link that skips the sidebar and the header.
 	import { page } from '$app/state';
 	import type { Snippet } from 'svelte';
-	import type { Crumb, NavCategory } from '../../shell/nav';
+	import type { Crumb, NavCategory, NavLocation } from '../../shell/nav';
 	import * as Sidebar from '../ui/sidebar';
 	import AppHeader from './app-header.svelte';
 	import AppSidebar from './app-sidebar.svelte';
 
 	let {
 		categories,
+		locations = [],
+		currentLocationId = null,
 		user,
 		crumbs,
 		sidebarOpen = true,
 		children
 	}: {
 		categories: NavCategory[];
+		locations?: NavLocation[];
+		/** The current location of the profile, or null for everywhere. */
+		currentLocationId?: string | null;
 		user: { name: string; email: string | null } | null;
 		crumbs: Crumb[];
 		/** The state of the sidebar from its cookie, so the first paint is right. */
@@ -34,7 +39,7 @@
 	Skip to content
 </a>
 <Sidebar.Provider bind:open>
-	<AppSidebar {categories} {user} />
+	<AppSidebar {categories} {locations} {currentLocationId} {user} />
 	<Sidebar.Inset>
 		<AppHeader {crumbs} showAdd={page.url.pathname !== '/add'} />
 		<div id="content" tabindex="-1" class="flex flex-1 flex-col outline-none">

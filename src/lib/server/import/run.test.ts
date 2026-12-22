@@ -65,6 +65,29 @@ describe('importRows', () => {
 		expect(summary).toMatchObject({ created: 1, skipped: 1 });
 	});
 
+	it('puts a row in the location it names, makes an unknown one, and uses the default', async () => {
+		const { items, locations } = createFakeServices();
+		const bin = await locations.create('Storage bin');
+		const text = `## Jeans
+
+| Item | Location    |
+| ---- | ----------- |
+| A    | storage BIN |
+| B    | Cabin       |
+| C    | cabin       |
+| D    |             |
+`;
+		const parsed = parseWardrobeMarkdown(text);
+		expect(parsed.warnings).toEqual([]);
+		await importRows(items, parsed.rows, { category: 'bottoms', locations });
+		const cabin = (await locations.list()).find((entry) => entry.name === 'Cabin');
+		const closet = await locations.getDefault();
+		const where = Object.fromEntries(
+			(await items.search({})).map((item) => [item.name, item.locationId])
+		);
+		expect(where).toEqual({ A: bin.id, B: cabin?.id, C: cabin?.id, D: closet.id });
+	});
+
 	it('makes nothing in a dry run, but counts what it would make', async () => {
 		const { items } = createFakeServices();
 		const summary = await importRows(items, rows(), { category: 'bottoms', dryRun: true });

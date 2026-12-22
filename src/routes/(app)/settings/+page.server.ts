@@ -1,4 +1,4 @@
-// The settings screen: the look, the Claude connector, the account and, for admins, the server
+// The settings screen: the look, the locations, the Claude connector, the account and, for admins, the server
 // (login settings and users). The login settings open an editor on this screen. Their actions and
 // the static MCP token actions are the same as in the wizard (src/lib/setup/actions.server.ts),
 // but a save stays on this screen. The connected MCP clients come from src/lib/server/oauth.ts.
@@ -12,13 +12,15 @@ import { getDb } from '#lib/server/db/index.ts';
 import { getEnv } from '#lib/server/env.ts';
 import { checkIssuer } from '#lib/server/issuer-check.ts';
 import { listConnections, revokeConnection } from '#lib/server/oauth.ts';
+import { servicesOf } from '#lib/server/services.ts';
 import { getSettings } from '#lib/server/settings.ts';
 import { generateSecret, settingsView } from '#lib/server/setup.ts';
 import { listUsers } from '#lib/server/users.ts';
 import type { PageMeta } from '#lib/shell/nav.ts';
 import * as setup from '#lib/setup/actions.server.ts';
 import { settle } from '#lib/setup/settle.server.ts';
-import type { Actions, PageServerLoad } from './$types';
+import type { Actions, PageServerLoad, RequestEvent } from './$types';
+import { runLocationAction, type LocationAction } from './location-actions';
 
 const deps = (): setup.SetupDeps => ({ env: getEnv(), store: getSettings() });
 
@@ -27,6 +29,16 @@ const adminOnly = () => fail(403, { error: 'Only an admin can change this.' });
 /** The wizard goes on to the next step after a save. The settings screen stays. */
 function stay(outcome: setup.SetupOutcome, step: string): setup.SetupOutcome {
 	return outcome.kind === 'redirect' ? { kind: 'data', data: { step, saved: true } } : outcome;
+}
+
+/** Runs one location action. The locations come again from the app layout after it. */
+async function location(action: LocationAction, { request, locals }: RequestEvent) {
+	const result = await runLocationAction(
+		servicesOf(locals.user).locations,
+		action,
+		await request.formData()
+	);
+	return result.ok ? result : fail(400, result);
 }
 
 export const load: PageServerLoad = ({ locals }) => {
@@ -59,6 +71,11 @@ export const load: PageServerLoad = ({ locals }) => {
 };
 
 export const actions: Actions = {
+	createLocation: (event) => location('createLocation', event),
+	renameLocation: (event) => location('renameLocation', event),
+	moveLocation: (event) => location('moveLocation', event),
+	setDefault: (event) => location('setDefault', event),
+	archiveLocation: (event) => location('archiveLocation', event),
 	testIssuer: async ({ locals, request }) => {
 		if (!setup.ownerOf(locals.user, getEnv())) return adminOnly();
 		return settle(await setup.testIssuer(deps(), await request.formData(), checkIssuer));

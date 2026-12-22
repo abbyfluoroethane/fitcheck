@@ -1,5 +1,7 @@
 // The closet state lives in the URL:
 // /closet?category=&section=&color=&sizeSystem=&size=&tag=&status=&photo=none&q=&archived=1
+// The location and wear filters are one parameter per value: location=<id>&location=<id> and
+// wear=dirty&wear=worn. With no location the closet shows every location.
 // Each style filter is one parameter per value, with the field name: cut=straight&cut=wide_leg.
 // The fit status filter is the same: fitStatus=snug&fitStatus=fits. With no fit status filter
 // the closet hides the outgrown items (too small, too big). outgrown=1 shows them.
@@ -37,6 +39,8 @@ import {
 	type Item,
 	type Status
 } from '../shared/types';
+import { WEAR_LABELS, WEAR_STATES, type Wear } from '../shared/wear';
+import type { Location } from '../shared/locations';
 
 export interface ClosetState {
 	/** Null shows all categories. */
@@ -61,6 +65,10 @@ export interface ClosetState {
 	 * default. The URL has outgrown=1.
 	 */
 	outgrown: boolean;
+	/** Location ids to match (any of them), in URL order. Empty: every location. */
+	location: string[];
+	/** Wear states to match (any of them), in list order. Empty: every state. */
+	wear: Wear[];
 	/** True shows only items with no photo. The URL has photo=none. */
 	noPhoto: boolean;
 	/** Search text. Matches the fields that ItemService.search matches. */
@@ -145,10 +153,27 @@ export function parseClosetState(params: URLSearchParams): ClosetState {
 		style: scopeStyle(style, knownCategory, section),
 		fitStatus: readFitStatus(params.getAll('fitStatus').flatMap((value) => value.split(','))),
 		outgrown: params.get('outgrown') === '1',
+		location: readLocations(params.getAll('location')),
+		wear: readWear(params.getAll('wear').flatMap((value) => value.split(','))),
 		noPhoto: params.get('photo') === 'none',
 		q: text(params, 'q', 200),
 		archived: params.get('archived') === '1'
 	};
+}
+
+/** The most location ids that the URL keeps. */
+const MAX_LOCATIONS = 100;
+
+/** The location ids of a list: trimmed, not empty, once each, in list order. */
+function readLocations(values: readonly string[]): string[] {
+	const ids = values.map((value) => value.trim()).filter((id) => id && id.length <= 40);
+	return [...new Set(ids)].slice(0, MAX_LOCATIONS);
+}
+
+/** The known wear states of a list, once each, in list order. Unknown values drop. */
+function readWear(values: readonly string[]): Wear[] {
+	const found = new Set(values.map((value) => value.trim().toLowerCase()));
+	return WEAR_STATES.filter((wear) => found.has(wear));
 }
 
 /** The known fit status values of a list, once each, in list order. */
@@ -180,6 +205,8 @@ export function closetUrl(state: Partial<ClosetState> = {}): string {
 	for (const field of LIST_FIELDS) for (const key of style[field] ?? []) params.append(field, key);
 	for (const value of readFitStatus(state.fitStatus ?? [])) params.append('fitStatus', value);
 	if (state.outgrown) params.set('outgrown', '1');
+	for (const id of readLocations(state.location ?? [])) params.append('location', id);
+	for (const wear of readWear(state.wear ?? [])) params.append('wear', wear);
 	if (state.noPhoto) params.set('photo', 'none');
 	if (state.q) params.set('q', state.q);
 	if (state.archived) params.set('archived', '1');
@@ -203,6 +230,8 @@ export function clearFilters(state: ClosetState): ClosetState {
 		style: {},
 		fitStatus: [],
 		outgrown: false,
+		location: [],
+		wear: [],
 		noPhoto: false,
 		q: null,
 		archived: false
@@ -225,6 +254,8 @@ export interface ActiveFilter {
 		| ListField
 		| 'fitStatus'
 		| 'outgrown'
+		| 'location'
+		| 'wear'
 		| 'tag'
 		| 'status'
 		| 'noPhoto'
@@ -234,9 +265,26 @@ export interface ActiveFilter {
 	without: ClosetState;
 }
 
-/** The filters that are set, each with a label and the state without it. */
-export function activeFilters(state: ClosetState): ActiveFilter[] {
+/** The names of the locations by id, for labels. A location that is not in the list is "Unknown". */
+export type LocationNames = readonly Pick<Location, 'id' | 'name'>[];
+
+/** "Dresser", or "Dresser, Storage bin" for the ids of a location filter. */
+export function locationFilterLabel(ids: readonly string[], locations: LocationNames = []): string {
+	return ids.map((id) => locations.find((entry) => entry.id === id)?.name ?? 'Unknown').join(', ');
+}
+
+/**
+ * The filters that are set, each with a label and the state without it. `locations` gives the
+ * names for the location filter.
+ */
+export function activeFilters(state: ClosetState, locations: LocationNames = []): ActiveFilter[] {
 	const out: ActiveFilter[] = [];
+	if (state.location.length > 0)
+		out.push({
+			key: 'location',
+			label: `Location: ${locationFilterLabel(state.location, locations)}`,
+			without: { ...state, location: [] }
+		});
 	if (state.section)
 		out.push({ key: 'section', label: state.section, without: { ...state, section: null } });
 	if (state.color)
@@ -267,6 +315,12 @@ export function activeFilters(state: ClosetState): ActiveFilter[] {
 			key: 'fitStatus',
 			label: `Sizing: ${state.fitStatus.map((value) => FIT_STATUS_LABELS[value]).join(', ')}`,
 			without: { ...state, fitStatus: [] }
+		});
+	if (state.wear.length > 0)
+		out.push({
+			key: 'wear',
+			label: `Wear: ${state.wear.map((wear) => WEAR_LABELS[wear]).join(', ')}`,
+			without: { ...state, wear: [] }
 		});
 	if (state.tag)
 		out.push({ key: 'tag', label: `Tag: ${state.tag}`, without: { ...state, tag: null } });
@@ -301,8 +355,11 @@ export function itemAndStyleCount(items: number, cards: number): string {
 	return `${itemCount(items)} · ${cards} ${cards === 1 ? 'style' : 'styles'}`;
 }
 
-/** The filters that the closet keeps behind "More filters": sizing, style, tag and no photo. */
+/**
+ * The filters that the closet keeps behind "More filters": wear, sizing, style, tag and no photo.
+ */
 export const MORE_FILTER_KEYS: readonly ActiveFilter['key'][] = [
+	'wear',
 	'fitStatus',
 	...LIST_FIELDS,
 	'tag',

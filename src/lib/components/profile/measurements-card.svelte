@@ -36,7 +36,8 @@
 	} = $props();
 
 	const unit = $derived(profile.lengthUnit);
-	const today = () => new Date().toISOString().slice(0, 10);
+	// The local date (YYYY-MM-DD), in the time zone of the server (TZ) or the browser.
+	const today = () => new Date().toLocaleDateString('en-CA');
 	let unitForm = $state<HTMLFormElement | null>(null);
 	let pickedUnit = $derived<LengthUnit>(profile.lengthUnit);
 	let saving = $state(false);

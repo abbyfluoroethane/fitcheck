@@ -40,7 +40,8 @@ export function describeProfileServiceContract(
 					lengthUnit: 'in',
 					latest: [],
 					history: [],
-					currentSizes: []
+					currentSizes: [],
+					currentLocationId: null
 				});
 			});
 

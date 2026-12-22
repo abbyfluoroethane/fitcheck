@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { CURRENT_SIZE_SYSTEMS, type CurrentSizes } from './fit-status';
 import type { SizeSystem } from './sizes';
+import { locationIdSchema } from './locations';
 
 export const MEASUREMENTS = ['height', 'bust', 'underbust', 'waist', 'hip', 'inseam'] as const;
 export type MeasurementKind = (typeof MEASUREMENTS)[number];
@@ -87,13 +88,19 @@ export interface Profile {
 	history: Measurement[];
 	/** The current size of each system that has one, in SIZE_SYSTEMS order. */
 	currentSizes: CurrentSize[];
+	/**
+	 * The location where the user is now (src/lib/shared/locations.ts). Null: everywhere, no
+	 * location is current. Claude searches here first. The web closet does not filter by it.
+	 */
+	currentLocationId: string | null;
 }
 
 export const EMPTY_PROFILE: Profile = {
 	lengthUnit: DEFAULT_LENGTH_UNIT,
 	latest: [],
 	history: [],
-	currentSizes: []
+	currentSizes: [],
+	currentLocationId: null
 };
 
 /** The current sizes of a profile as a map, for inferFitStatus. */
@@ -140,6 +147,8 @@ const CURRENT_SIZE_MESSAGE = `Choose one of: ${CURRENT_SIZE_SYSTEMS.join(', ')}`
 /**
  * Input for ProfileService.update. Every part is optional.
  * - currentSizes: a size for each system to set. Null or '' clears the system.
+ * - currentLocationId: a location of the user that is not archived. Null or '' clears it
+ *   (everywhere). Absent stays absent.
  */
 export const profileUpdateSchema = z.object({
 	lengthUnit: lengthUnitSchema.optional(),
@@ -150,7 +159,11 @@ export const profileUpdateSchema = z.object({
 			z.enum(CURRENT_SIZE_SYSTEMS, { error: CURRENT_SIZE_MESSAGE }),
 			z.union([z.string().trim().max(40), z.null()])
 		)
+		.optional(),
+	currentLocationId: z
+		.union([z.literal(''), z.null(), locationIdSchema])
 		.optional()
+		.transform((value) => (value === undefined ? undefined : value === '' ? null : value))
 });
 export type ProfileUpdate = z.input<typeof profileUpdateSchema>;
 

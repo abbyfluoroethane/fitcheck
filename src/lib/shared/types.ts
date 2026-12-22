@@ -29,6 +29,8 @@ import {
 	type FitSource,
 	type FitStatus
 } from './fit-status';
+import { WEAR_STATES, type Wear } from './wear';
+import { locationIdSchema } from './locations';
 
 export const CATEGORIES = [
 	'tops',
@@ -143,6 +145,15 @@ export interface Item {
 	fitStatus: FitStatus | null;
 	/** inferred: from the size and the current size. manual: set by the user. Null when unknown. */
 	fitStatusSource: FitSource | null;
+	/**
+	 * The location of the variant (src/lib/shared/locations.ts). Per variant, not shared by the
+	 * group. Always set: an item is always in one location of its owner.
+	 */
+	locationId: string;
+	/** Clean, worn or dirty (src/lib/shared/wear.ts). Per variant. */
+	wear: Wear;
+	/** Date as YYYY-MM-DD: the day the variant was last marked worn or dirty. Null: never. */
+	lastWornAt: string | null;
 	/** How many of the item: 1 or more. */
 	quantity: number;
 	/** The unit of the quantity (src/lib/shared/units.ts). */
@@ -338,6 +349,14 @@ const fitStatusFilter = z
 		return match;
 	});
 
+const WEAR_MESSAGE = `Choose one of: ${WEAR_STATES.join(', ')}`;
+/** A wear state. Case is ignored. */
+export const wearSchema = z
+	.string()
+	.trim()
+	.toLowerCase()
+	.pipe(z.enum(WEAR_STATES, { error: WEAR_MESSAGE }));
+
 /** A tag name: trimmed, lowercase, 1 to 40 characters. */
 export const tagNameSchema = trimmed.toLowerCase().min(1).max(40);
 
@@ -368,7 +387,14 @@ export const itemCreateSchema = z.object({
 		.optional()
 		.transform((value) => (value === undefined ? undefined : value === '' ? null : value)),
 	/** Replaces the full tag list. The service drops duplicates. */
-	tags: z.array(tagNameSchema).max(30).default([])
+	tags: z.array(tagNameSchema).max(30).default([]),
+	/**
+	 * The location id. It must be a location of the owner that is not archived. When absent, the
+	 * service uses the default location (create) or the location of the base item (addVariant).
+	 */
+	locationId: locationIdSchema.optional(),
+	/** When absent: clean. Worn or dirty sets lastWornAt to today. */
+	wear: wearSchema.optional()
 });
 /** What a caller passes to ItemService.create. */
 export type ItemCreate = z.input<typeof itemCreateSchema>;
@@ -403,7 +429,11 @@ export const itemUpdateSchema = z.object({
 		.union([isoDate, z.literal(''), z.null()])
 		.optional()
 		.transform((value) => (value === undefined ? undefined : value === '' ? null : value)),
-	tags: z.array(tagNameSchema).max(30).optional()
+	tags: z.array(tagNameSchema).max(30).optional(),
+	/** Moves the variant. It must be a location of the owner that is not archived. */
+	locationId: locationIdSchema.optional(),
+	/** Worn or dirty sets lastWornAt to today. Clean keeps the date. */
+	wear: wearSchema.optional()
 });
 export type ItemUpdate = z.input<typeof itemUpdateSchema>;
 export type ItemUpdateParsed = z.output<typeof itemUpdateSchema>;
@@ -446,6 +476,9 @@ export const MAX_SEARCH_LIMIT = 500;
  * - section: exact match, ignore case.
  * - color: a palette color. Matches color or colorSecondary.
  * - tag: exact tag name.
+ * - locationId: one location id or a list. An item matches when it is in one of them. Absent:
+ *   every location. The location name is not searched by `text`.
+ * - wear: one wear state or a list. An item matches when its state is one of them.
  * - includeArchived: when false (the default), archived items do not show.
  */
 export const itemFiltersSchema = z.object({
@@ -465,12 +498,43 @@ export const itemFiltersSchema = z.object({
 	...styleFilterShape,
 	/** How the variant fits now. See fitStatusFilter. */
 	fitStatus: fitStatusFilter,
+	/** One location id or a list. Always a list after parsing. */
+	locationId: z
+		.union([locationIdSchema, z.array(locationIdSchema).max(100)])
+		.optional()
+		.transform((value) =>
+			value === undefined ? undefined : Array.isArray(value) ? value : [value]
+		),
+	/** One wear state or a list. Always a list after parsing. */
+	wear: z
+		.union([wearSchema, z.array(wearSchema).max(WEAR_STATES.length)])
+		.optional()
+		.transform((value) =>
+			value === undefined ? undefined : Array.isArray(value) ? value : [value]
+		),
 	includeArchived: z.boolean().default(false),
 	limit: z.number().int().min(1).max(MAX_SEARCH_LIMIT).default(DEFAULT_SEARCH_LIMIT),
 	offset: z.number().int().min(0).default(0)
 });
 export type ItemFilters = z.input<typeof itemFiltersSchema>;
 export type ItemFiltersParsed = z.output<typeof itemFiltersSchema>;
+
+/**
+ * Input for ItemService.bulkUpdate: the fields to set on every item. At least one. The location
+ * must be a location of the owner that is not archived.
+ */
+export const bulkUpdateSchema = z
+	.object({
+		locationId: locationIdSchema.optional(),
+		wear: wearSchema.optional()
+	})
+	.refine((value) => value.locationId !== undefined || value.wear !== undefined, {
+		message: 'Give a location or a wear state.'
+	});
+export type BulkUpdate = z.input<typeof bulkUpdateSchema>;
+
+/** The most ids that one bulkUpdate takes. */
+export const MAX_BULK_IDS = 1000;
 
 /** URL of a photo file for the web UI. The route is src/routes/photos/[id]/[variant]/+server.ts. */
 export function photoUrl(photoId: string, variant: PhotoVariant = 'thumb'): string {

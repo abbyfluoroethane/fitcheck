@@ -136,6 +136,27 @@ describe('addVariant', () => {
 			expect(result.item).toMatchObject({ fit: 'relaxed', fitNotes: 'Size up', cut: 'straight' });
 		}
 	});
+
+	it('puts the variant in the chosen location, or in the location of the base', async () => {
+		const services = createFakeServices();
+		const bin = await services.locations.create('Bin');
+		const item = await services.items.create({ category: 'tops', section: 'Tees', name: 'Tee' });
+		const moved = await addVariant(services, item.id, form({ color: 'red', locationId: bin.id }));
+		const same = await addVariant(services, item.id, form({ color: 'blue' }));
+		expect(moved.ok && moved.item?.locationId).toBe(bin.id);
+		expect(same.ok && same.item?.locationId).toBe(item.locationId);
+	});
+});
+
+describe('wear', () => {
+	it('saves the wear state alone and sets the last worn date', async () => {
+		const { services, item } = await setup();
+		const result = await saveItem(services, item.id, form({ wear: 'dirty' }));
+		expect(result.ok).toBe(true);
+		const saved = await services.items.get(item.id);
+		expect(saved).toMatchObject({ wear: 'dirty', name: 'A' });
+		expect(saved?.lastWornAt).not.toBeNull();
+	});
 });
 
 describe('addPhoto', () => {

@@ -77,5 +77,13 @@ export const actions: Actions = {
 	sizes: async ({ request, locals }) => {
 		const data = await request.formData();
 		return save('sizes', locals, data, currentSizesFromForm(data));
+	},
+	/** The location switcher of the sidebar. An empty currentLocationId means everywhere. */
+	currentLocation: async ({ request, locals }) => {
+		const data = await request.formData();
+		const id = data.get('currentLocationId');
+		return save('currentLocation', locals, data, {
+			currentLocationId: typeof id === 'string' && id !== '' ? id : null
+		});
 	}
 };

@@ -22,7 +22,9 @@ import {
 	FIT_STATUSES
 } from '../../shared/fit-status';
 import { LENGTH_UNITS, MEASUREMENTS } from '../../shared/profile';
-import { CATEGORIES, MAX_SEARCH_LIMIT, STATUSES } from '../../shared/types';
+import { LOCATION_NAME_MAX } from '../../shared/locations';
+import { CATEGORIES, MAX_BULK_IDS, MAX_SEARCH_LIMIT, STATUSES } from '../../shared/types';
+import { WEAR_STATES } from '../../shared/wear';
 import { CONTACT_SHEET_MAX_ITEMS } from '../photos';
 
 export const TOOL_NAMES = [
@@ -38,7 +40,12 @@ export const TOOL_NAMES = [
 	'leave_group',
 	'add_item_photo_from_url',
 	'get_profile',
-	'update_profile'
+	'update_profile',
+	'list_locations',
+	'create_location',
+	'rename_location',
+	'move_items',
+	'set_wear'
 ] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
@@ -46,6 +53,18 @@ const category = z.enum(CATEGORIES).describe('Category of the item');
 const status = z.enum(STATUSES).describe('How much the user likes or wears the item');
 const id = z.string().min(1).describe('Item id (ULID)');
 const color = z.enum(ALL_COLORS);
+const wear = z
+	.enum(WEAR_STATES)
+	.describe('clean, worn (can be worn again) or dirty (not ready to wear)');
+/** A location input: an id or a name, ignoring case. */
+const location = z
+	.string()
+	.min(1)
+	.max(80)
+	.describe('A location id or name, ignoring case. list_locations lists them');
+
+/** The word that a location filter takes for every location. */
+export const ALL_LOCATIONS = 'all';
 
 const keys = (list: { value: string }[]) => list.map((option) => option.value).join(', ');
 
@@ -109,6 +128,17 @@ export const filterShape = {
 			'How the variant fits the user now: one value or a list, matches any of them. ' +
 				'Shortcuts: wearable (snug, fits, loose), outgrown (too_small, too_big), unknown (no fit status)'
 		),
+	location: z
+		.union([z.string().min(1).max(80), z.array(z.string().min(1).max(80)).min(1).max(30)])
+		.optional()
+		.describe(
+			'A location id or name, ignoring case, or a list, or "all" for every location. ' +
+				'When absent: the current location of the profile, or every location when none is current'
+		),
+	wear: z
+		.union([wear, z.array(wear).min(1).max(WEAR_STATES.length)])
+		.optional()
+		.describe('clean, worn or dirty, or a list. When absent, dirty items are left out'),
 	include_archived: z.boolean().default(false).describe('Also show archived items')
 };
 
@@ -199,7 +229,15 @@ const variantFields = {
 	status: status.optional(),
 	notes: z.string().optional(),
 	acquired_on: z.string().nullable().optional().describe('Date as YYYY-MM-DD'),
-	tags: z.array(z.string()).optional().describe('Replaces the full tag list')
+	tags: z.array(z.string()).optional().describe('Replaces the full tag list'),
+	location: location
+		.optional()
+		.describe(
+			'Where the variant is: a location id or name, ignoring case. When absent on create: the default location'
+		),
+	wear: wear
+		.optional()
+		.describe('clean, worn or dirty. Worn and dirty set last_worn_at to today. Default clean')
 };
 
 /** The fields that all variants of a group share, with every style field but fit. */
@@ -272,6 +310,28 @@ export const getProfileShape = {};
 
 const lengthUnit = z.enum(LENGTH_UNITS);
 
+export const listLocationsShape = {
+	include_archived: z.boolean().default(false).describe('Also list archived locations')
+};
+
+const locationName = z.string().min(1).max(LOCATION_NAME_MAX).describe('The location name');
+
+export const createLocationShape = { name: locationName };
+
+export const renameLocationShape = {
+	location: location.describe('The location to rename: its id or its name'),
+	name: locationName.describe('The new name')
+};
+
+const bulkIds = z.array(id).min(1).max(MAX_BULK_IDS).describe('Item ids (variant ids)');
+
+export const moveItemsShape = {
+	ids: bulkIds,
+	location: location.describe('Where the items go: a location id or name, ignoring case')
+};
+
+export const setWearShape = { ids: bulkIds, wear };
+
 export const updateProfileShape = {
 	length_unit: lengthUnit
 		.optional()
@@ -303,5 +363,15 @@ export const updateProfileShape = {
 		.describe(
 			'The size that fits the user now, by size system, for example {"womens_plus_numeric": "22W", "womens_plus": "3X", "bra": "40DD"}. ' +
 				'Null clears a system. Systems that are absent do not change'
+		),
+	current_location: z
+		.string()
+		.min(1)
+		.max(80)
+		.nullable()
+		.optional()
+		.describe(
+			'Where the user is now: a location id or name, ignoring case. Null for everywhere. ' +
+				'search_items and contact_sheet look there first'
 		)
 };

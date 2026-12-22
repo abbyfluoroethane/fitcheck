@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from '../shared/types';
 import { NO_STYLE } from '../shared/styles';
-import { collapseVariants, distinctInOrder, sizeLabels } from './variants';
+import {
+	collapseVariants,
+	distinctInOrder,
+	locationSummary,
+	sizeLabels,
+	wearSummary
+} from './variants';
 
 const item = (id: string, groupId: string, photo: string | null = null): Item => ({
 	id,
@@ -20,6 +26,9 @@ const item = (id: string, groupId: string, photo: string | null = null): Item =>
 	fitNotes: null,
 	fitStatus: null,
 	fitStatusSource: null,
+	locationId: 'L1',
+	wear: 'clean',
+	lastWornAt: null,
 	quantity: 1,
 	unit: 'each',
 	status: 'ok',
@@ -69,5 +78,36 @@ describe('sizeLabels', () => {
 				sized('F', null, null)
 			])
 		).toEqual(['S', '2XL', 'W 8', 'W 10']);
+	});
+});
+
+describe('wearSummary and locationSummary', () => {
+	const v = (wear: 'clean' | 'worn' | 'dirty', locationId = 'a') => ({ wear, locationId });
+
+	it('shows nothing for clean, and the state when every variant has it', () => {
+		expect(wearSummary([v('clean')])).toBeNull();
+		expect(wearSummary([v('dirty'), v('dirty')])).toEqual({ wear: 'dirty', label: 'Dirty' });
+		expect(wearSummary([v('worn')])).toEqual({ wear: 'worn', label: 'Worn' });
+	});
+
+	it('counts the variants when only some have it, dirty first', () => {
+		expect(wearSummary([v('dirty'), v('worn'), v('clean')])).toEqual({
+			wear: 'dirty',
+			label: '1 dirty'
+		});
+		expect(wearSummary([v('worn'), v('worn'), v('clean')])).toEqual({
+			wear: 'worn',
+			label: '2 worn'
+		});
+	});
+
+	it('names the one location, or counts them', () => {
+		const locations = [
+			{ id: 'a', name: 'Closet' },
+			{ id: 'b', name: 'Dresser' }
+		];
+		expect(locationSummary([v('clean', 'b')], locations)).toBe('Dresser');
+		expect(locationSummary([v('clean', 'a'), v('clean', 'b')], locations)).toBe('2 locations');
+		expect(locationSummary([v('clean', 'x')], locations)).toBeNull();
 	});
 });

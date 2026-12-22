@@ -1,7 +1,6 @@
 <script lang="ts">
 	// The item screen: the header with Edit and the "⋯" menu (archive), the status quick switch,
-	// the fit status, the photos, the details with edit in place, and the variants. Work package B
-	// owns this file.
+	// the fit status, the photos, the details with edit in place, and the variants.
 	import { enhance } from '$app/forms';
 	import ArchiveIcon from '@lucide/svelte/icons/archive';
 	import ImageOffIcon from '@lucide/svelte/icons/image-off';
@@ -17,7 +16,8 @@
 		ItemHeader,
 		ItemPhotos,
 		ItemStatus,
-		ItemVariants
+		ItemVariants,
+		ItemWear
 	} from '#lib/components/item/index.ts';
 	import * as Alert from '#lib/components/ui/alert/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -101,6 +101,7 @@
 			</ItemHeader>
 			<ItemStatus status={item.status} />
 			<ItemFitStatus {item} currentSize={data.currentSize} />
+			<ItemWear {item} locations={data.locations} />
 		</div>
 
 		<div class="min-w-0 self-start lg:sticky lg:top-16 lg:col-start-1 lg:row-span-3 lg:row-start-1">
@@ -123,6 +124,7 @@
 						categorySections={data.categorySections}
 						fieldValues={data.fieldValues}
 						tags={data.tags}
+						locations={data.locations}
 						onDone={doneEditing}
 					/>
 				{:else}
@@ -132,7 +134,7 @@
 		</Card.Root>
 
 		<div class="min-w-0 lg:col-start-2">
-			<ItemVariants {item} joinTargets={data.joinTargets} />
+			<ItemVariants {item} joinTargets={data.joinTargets} locations={data.locations} />
 		</div>
 	</div>
 </Page>

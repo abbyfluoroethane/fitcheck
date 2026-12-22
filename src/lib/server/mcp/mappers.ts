@@ -1,6 +1,7 @@
 // The one place that maps between MCP names (snake_case) and service names (camelCase).
 // Tool inputs go through toItemCreate, toItemUpdate and toFilters. Items go out through
-// toItemOutput and toSearchRow.
+// toItemOutput and toSearchRow. Each item output has the location name, so these take a
+// LocationNames map (id to name) that tools.ts makes.
 
 import type {
 	CategorySections,
@@ -49,6 +50,25 @@ import {
 	type Profile,
 	type ProfileUpdate
 } from '../../shared/profile';
+import type { Location } from '../../shared/locations';
+import type { Wear } from '../../shared/wear';
+
+/** Location names by id. tools.ts makes it from LocationService.list. */
+export type LocationNames = ReadonlyMap<string, string>;
+
+/** Makes the LocationNames of a list of locations. */
+export function locationNames(locations: readonly Pick<Location, 'id' | 'name'>[]): LocationNames {
+	return new Map(locations.map((entry) => [entry.id, entry.name]));
+}
+
+/** Where a variant is and its wear state, for the MCP output. */
+export function wearOutput(item: Item, names: LocationNames): Record<string, unknown> {
+	return {
+		location: names.get(item.locationId) ?? null,
+		wear: item.wear,
+		last_worn_at: item.lastWornAt
+	};
+}
 
 /** Changes one camelCase name to snake_case. `colorSecondary` becomes `color_secondary`. */
 export function toSnake(name: string): string {
@@ -116,6 +136,7 @@ export interface ItemFieldsInput extends StyleInput {
 	notes?: string;
 	acquired_on?: string | null;
 	tags?: string[];
+	wear?: Wear;
 }
 
 /** Maps the snake_case item fields to the camelCase service fields. Drops absent fields. */
@@ -150,7 +171,8 @@ function toItemFields(input: ItemFieldsInput): ItemUpdate {
 		status: input.status,
 		notes: input.notes,
 		acquiredOn: input.acquired_on,
-		tags: input.tags
+		tags: input.tags,
+		wear: input.wear
 	};
 	for (const key of Object.keys(fields) as (keyof ItemUpdate)[]) {
 		if (fields[key] === undefined) delete fields[key];
@@ -185,7 +207,10 @@ export function toVariantCreate(input: ItemFieldsInput): VariantCreate {
 	return fields;
 }
 
-/** The filters that search_items and contact_sheet take. */
+/**
+ * The filters that search_items and contact_sheet take. toFilters leaves out location and wear:
+ * tools.ts sets them, because their defaults come from the profile.
+ */
 export interface FiltersInput {
 	text?: string;
 	category?: ItemFilters['category'];
@@ -232,7 +257,7 @@ export function toFilters(input: FiltersInput, limit?: number): ItemFilters {
 }
 
 /** One variant inside a group of search_items: only the fields that differ in a group. */
-export function toVariantRow(item: Item): Record<string, unknown> {
+export function toVariantRow(item: Item, names: LocationNames): Record<string, unknown> {
 	return {
 		id: item.id,
 		color: item.color,
@@ -243,6 +268,7 @@ export function toVariantRow(item: Item): Record<string, unknown> {
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
+		...wearOutput(item, names),
 		tags: item.tags,
 		has_photo: item.primaryPhotoId !== null,
 		...(item.archivedAt ? { archived: true } : {})
@@ -290,7 +316,7 @@ export function sizeOutput(item: Item): Record<string, unknown> {
 }
 
 /** One group of search_items: the shared fields, then the matching variants. */
-export function toGroupRow(group: ItemGroup): Record<string, unknown> {
+export function toGroupRow(group: ItemGroup, names: LocationNames): Record<string, unknown> {
 	return {
 		group_id: group.groupId,
 		category: group.category,
@@ -299,7 +325,7 @@ export function toGroupRow(group: ItemGroup): Record<string, unknown> {
 		brand: group.brand,
 		model: group.model,
 		...setStyles(group.variants[0], SHARED_STYLE_FIELDS),
-		variants: group.variants.map(toVariantRow)
+		variants: group.variants.map((variant) => toVariantRow(variant, names))
 	};
 }
 
@@ -312,7 +338,7 @@ export function variantLabel(item: Item): string {
 }
 
 /** One compact row of an item, with its group fields. */
-export function toSearchRow(item: Item): Record<string, unknown> {
+export function toSearchRow(item: Item, names: LocationNames): Record<string, unknown> {
 	return {
 		id: item.id,
 		group_id: item.groupId,
@@ -329,6 +355,7 @@ export function toSearchRow(item: Item): Record<string, unknown> {
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
+		...wearOutput(item, names),
 		tags: item.tags,
 		has_photo: item.primaryPhotoId !== null,
 		...(item.archivedAt ? { archived: true } : {})
@@ -336,7 +363,7 @@ export function toSearchRow(item: Item): Record<string, unknown> {
 }
 
 /** All fields of an item, for get_item, create_item, update_item and archive_item. */
-export function toItemOutput(item: ItemDetail): Record<string, unknown> {
+export function toItemOutput(item: ItemDetail, names: LocationNames): Record<string, unknown> {
 	return {
 		id: item.id,
 		group_id: item.groupId,
@@ -354,6 +381,7 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 		quantity: item.quantity,
 		unit: item.unit,
 		status: item.status,
+		...wearOutput(item, names),
 		notes: item.notes,
 		acquired_on: item.acquiredOn,
 		tags: item.tags,
@@ -362,7 +390,7 @@ export function toItemOutput(item: ItemDetail): Record<string, unknown> {
 		updated_at: item.updatedAt,
 		primary_photo_id: item.primaryPhotoId,
 		photo_count: item.photos.length,
-		other_variants: item.variants.map(toVariantRow)
+		other_variants: item.variants.map((variant) => toVariantRow(variant, names))
 	};
 }
 
@@ -467,9 +495,27 @@ function measurementOutput(
 	};
 }
 
-/** The profile for get_profile and update_profile. */
-export function toProfileOutput(profile: Profile): Record<string, unknown> {
+/** One location for list_locations, create_location and rename_location. */
+export function toLocationOutput(
+	entry: Location,
+	currentId: string | null
+): Record<string, unknown> {
 	return {
+		id: entry.id,
+		name: entry.name,
+		default: entry.isDefault,
+		current: entry.id === currentId,
+		...(entry.itemCount === undefined ? {} : { item_count: entry.itemCount }),
+		...(entry.archivedAt ? { archived_at: entry.archivedAt } : {})
+	};
+}
+
+/** The profile for get_profile and update_profile. A null current_location is everywhere. */
+export function toProfileOutput(profile: Profile, names: LocationNames): Record<string, unknown> {
+	const current = profile.currentLocationId;
+	return {
+		current_location: current === null ? null : (names.get(current) ?? null),
+		current_location_id: current,
 		length_unit: profile.lengthUnit,
 		measurements: profile.latest.map((entry) => measurementOutput(entry, profile.lengthUnit)),
 		history: profile.history.map((entry) => measurementOutput(entry, profile.lengthUnit)),
@@ -479,7 +525,10 @@ export function toProfileOutput(profile: Profile): Record<string, unknown> {
 	};
 }
 
-/** The update_profile input, as the MCP tool takes it. */
+/**
+ * The update_profile input, as the MCP tool takes it. tools.ts turns current_location (an id or a
+ * name) into an id first, and gives it to toProfileUpdate.
+ */
 export interface ProfileInput {
 	length_unit?: Profile['lengthUnit'];
 	add_measurements?: {
@@ -492,8 +541,12 @@ export interface ProfileInput {
 	current_sizes?: Partial<Record<SizeSystem, string | null | undefined>>;
 }
 
-export function toProfileUpdate(input: ProfileInput): ProfileUpdate {
+export function toProfileUpdate(
+	input: ProfileInput,
+	currentLocationId?: string | null
+): ProfileUpdate {
 	const update: ProfileUpdate = {};
+	if (currentLocationId !== undefined) update.currentLocationId = currentLocationId;
 	if (input.length_unit) update.lengthUnit = input.length_unit;
 	if (input.add_measurements) {
 		update.addMeasurements = input.add_measurements.map((entry) => ({

@@ -10,6 +10,7 @@ Four builders work at the same time, each in its own git worktree made from the 
 | D       | [D-setup-settings-login.md](D-setup-settings-login.md) | Setup wizard, settings screen, login pages    | opus            |
 | E       | [E-sizes.md](E-sizes.md)                               | Size systems: lists, picker, filter, MCP      | opus            |
 | F       | [F-styles.md](F-styles.md)                             | Style fields: fit, cut, length, heel and more | opus            |
+| G       | [G-locations.md](G-locations.md)                       | Locations, current location, wear state, bulk | opus            |
 | H       | [H-photo-studio.md](H-photo-studio.md)                 | Photo studio: crop, color, shadow, sizes      | opus            |
 
 ## Rules for every builder

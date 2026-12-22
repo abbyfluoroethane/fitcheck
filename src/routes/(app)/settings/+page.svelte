@@ -1,9 +1,10 @@
 <script lang="ts">
-	// The settings screen: Appearance, Claude connector, Account, then Server for admins.
+	// The settings screen: Appearance, Locations, Claude connector, Account, then Server for admins.
 	// On a phone the parts are plain sections with a hairline between them. From md: cards.
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import AccountCard from '#lib/components/settings/account-card.svelte';
 	import AppearanceCard from '#lib/components/settings/appearance-card.svelte';
+	import LocationsCard from '#lib/components/settings/locations-card.svelte';
 	import ConnectorCard from '#lib/components/settings/connector-card.svelte';
 	import ServerSection from '#lib/components/settings/server-section.svelte';
 	import { Page, PageHeader } from '#lib/components/shared/index.ts';
@@ -14,7 +15,10 @@
 
 	let { data, form }: PageProps = $props();
 
-	const result: SetupFormResult | null = $derived(form ?? null);
+	// The location forms read their own results. The other parts get the setup result.
+	const result: SetupFormResult | null = $derived(
+		form && !('action' in form) ? (form as SetupFormResult) : null
+	);
 </script>
 
 <Page width="narrow">
@@ -30,6 +34,8 @@
 	{/if}
 	<div class="flex flex-col gap-7 md:gap-6">
 		<AppearanceCard />
+		<Separator class="md:hidden" />
+		<LocationsCard locations={data.locations} />
 		<Separator class="md:hidden" />
 		<ConnectorCard
 			mcpUrl={data.mcpUrl}

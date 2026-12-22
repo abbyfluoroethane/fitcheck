@@ -1,4 +1,4 @@
-// The database client. Only the item service and the photo service use it.
+// The database client. Only the services use it.
 // Routes and MCP tools call the services (see src/lib/server/services.ts).
 
 import fs from 'node:fs';
@@ -6,6 +6,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import { monotonicFactory } from 'ulid';
+import { DEFAULT_LOCATION_NAME } from '../../shared/locations';
 import { parseLegacySize } from '../../shared/sizes';
 import { parseLegacyStyle, STYLE_FIELDS } from '../../shared/styles';
 import type { Category } from '../../shared/types';
@@ -40,6 +42,7 @@ export function openDb(file: string, migrationsDir: string = getBaseEnv().migrat
 	sqlite.pragma('foreign_keys = ON');
 	backfillSizes(sqlite);
 	backfillStyles(sqlite);
+	backfillLocations(sqlite);
 	return db;
 }
 
@@ -113,6 +116,50 @@ export function backfillStyles(sqlite: Database.Database): number {
 			changed += 1;
 		}
 		sqlite.prepare("delete from setting where key = 'styles_backfill_pending'").run();
+	})();
+	return changed;
+}
+
+/**
+ * Puts every item in a location, one time after the 0012 migration: only while the setting
+ * locations_backfill_pending exists, which the migration writes and this deletes. Each owner who
+ * has items gets one default location, `Closet`, with all of their items, archived ones too. An
+ * owner who has a default location already keeps it, so a second run changes nothing. Items with
+ * no owner yet ('') stay with no location: adoptUnowned (items.ts) puts them in the default
+ * location of the user who adopts them. Gives the count of items that got a location.
+ */
+export function backfillLocations(sqlite: Database.Database): number {
+	const pending = sqlite
+		.prepare("select 1 from setting where key = 'locations_backfill_pending'")
+		.get();
+	if (!pending) return 0;
+	const newId = monotonicFactory();
+	const owners = sqlite
+		.prepare(
+			"select distinct owner_id as ownerId from item where owner_id <> '' and location_id is null"
+		)
+		.all() as { ownerId: string }[];
+	const findDefault = sqlite.prepare(
+		'select id from location where owner_id = ? and is_default = 1 and archived_at is null'
+	);
+	const insert = sqlite.prepare(
+		'insert into location (id, owner_id, name, sort_order, is_default, created_at) values (?, ?, ?, 0, 1, ?)'
+	);
+	const assign = sqlite.prepare(
+		'update item set location_id = ? where owner_id = ? and location_id is null'
+	);
+	let changed = 0;
+	sqlite.transaction(() => {
+		const stamp = new Date().toISOString();
+		for (const { ownerId } of owners) {
+			let id = (findDefault.get(ownerId) as { id: string } | undefined)?.id;
+			if (!id) {
+				id = newId();
+				insert.run(id, ownerId, DEFAULT_LOCATION_NAME, stamp);
+			}
+			changed += assign.run(id, ownerId).changes;
+		}
+		sqlite.prepare("delete from setting where key = 'locations_backfill_pending'").run();
 	})();
 	return changed;
 }

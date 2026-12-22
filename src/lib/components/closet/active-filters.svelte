@@ -2,14 +2,19 @@
 	// The filters that are set, as badges, on a phone. A click on a badge removes that filter.
 	// "Clear all" removes all filters and the search text.
 	import XIcon from '@lucide/svelte/icons/x';
+	import type { Location } from '../../shared/locations';
 	import { activeFilters, clearFilters, closetUrl, type ClosetState } from '../../closet/filters';
 	import { Badge } from '../ui/badge';
 	import { Button } from '../ui/button';
 	import { cn } from '../../utils';
 
-	let { closet, class: className }: { closet: ClosetState; class?: string } = $props();
+	let {
+		closet,
+		locations = [],
+		class: className
+	}: { closet: ClosetState; locations?: Location[]; class?: string } = $props();
 
-	const filters = $derived(activeFilters(closet));
+	const filters = $derived(activeFilters(closet, locations));
 </script>
 
 {#if filters.length > 0}

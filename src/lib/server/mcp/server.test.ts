@@ -34,7 +34,7 @@ describe('MCP server', () => {
 		expect(body.result).toMatchObject({ serverInfo: { name: 'fitcheck' } });
 	});
 
-	it('lists the seven tools', async () => {
+	it('lists every tool', async () => {
 		const { body } = await rpc(createFakeServices(), 'tools/list');
 		const tools = (body.result as { tools: { name: string }[] }).tools;
 		expect(tools.map((tool) => tool.name).sort()).toEqual([...TOOL_NAMES].sort());
